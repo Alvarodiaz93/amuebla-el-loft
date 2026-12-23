@@ -27,11 +27,16 @@ for (const f of fs
   .filter(f => /\.(jpe?g|png|webp|tiff?|heic|avif)$/i.test(f))
   .sort()) {
   try {
+    // lados múltiplos de 16 y JPEG sencillo: lo más seguro para la gráfica de un móvil. Lo que sobra se recorta por abajo y por la derecha
     const a = path.join(destino, nombre(f) + '.jpg'),
-      i = await sharp(path.join(origen, f))
+      { data, info } = await sharp(path.join(origen, f))
         .rotate()
         .resize({ width: LADO, height: LADO, fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 82, mozjpeg: true })
+        .png({ compressionLevel: 1 })
+        .toBuffer({ resolveWithObject: true }),
+      i = await sharp(data)
+        .extract({ left: 0, top: 0, width: info.width & ~15, height: info.height & ~15 })
+        .jpeg({ quality: 84, progressive: false, optimiseCoding: true })
         .toFile(a);
     const m = await sharp(a).metadata();
     if (m.exif || m.iptc || m.xmp) throw new Error('quedan datos ocultos');

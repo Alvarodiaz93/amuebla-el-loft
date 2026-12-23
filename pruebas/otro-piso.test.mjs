@@ -16,7 +16,8 @@ fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const trae = f => import(pathToFileURL(path.join(pub, f))),
   { LOFT, enSala, seVen, corta } = await trae('piso.js'),
-  { comprobar, ajustar, hueco, paredCerca, envuelve } = await trae('avisos.js'),
+  { comprobar, ajustar, hueco, paredCerca } = await trae('avisos.js'),
+  { envuelve } = await trae('sitio.js'),
   { TIPOS, ORDEN, completar } = await trae('muebles.js');
 const mueble = (tipo, x, z, giro = 0, p = {}) => ({
     id: tipo + Math.random(),
@@ -49,10 +50,10 @@ test('un rayo choca con la columna redonda', () => {
   assert.ok(Math.abs(t - 5.02) < 0.01, String(t));
   assert.equal(corta([0, 1, 5.2], [1, 0, 0], c), null);
 });
-test('avisa de choques con paredes, columna y techo', () => {
+test('avisa de choques con paredes y columna, y nada pasa del techo', () => {
   dice([mueble('mesa', 7, 2.6)], /choca con la pared/);
   dice([mueble('mesa', 5.2, 4.6)], /choca con la columna/);
-  dice([mueble('armario', 8, 3.7, 0, { h: 2.6 })], /no cabe de alto/);
+  assert.equal(mueble('armario', 8, 3.7, 0, { h: 9 }).p.h, LOFT.H);
 });
 test('en la pared oblicua el mueble se gira, se pega y no la atraviesa', () => {
   const m = mueble('comoda', 9, 7),

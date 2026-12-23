@@ -673,24 +673,68 @@ export class Motor {
   }
 
   // ---------- fotos ----------
+  // La foto se sube a la gráfica como píxeles sueltos, ya del revés y con lados múltiplos de 4. Safari en iPhone
+  // deja en negro algunas imágenes cuando se le pasan tal cual
   async cargarFoto(id, imagen, cam) {
-    const t = new THREE.Texture(imagen);
+    const W = imagen.width & ~3,
+      H = imagen.height & ~3,
+      c = document.createElement('canvas'),
+      x = c.getContext('2d', { willReadFrequently: true });
+    c.width = W;
+    c.height = H;
+    let d;
+    for (let i = 0; i < 6; i++) {
+      x.setTransform(1, 0, 0, -1, 0, H);
+      x.drawImage(imagen, 0, 0, W, H);
+      d = x.getImageData(0, 0, W, H).data;
+      let luz = 0;
+      for (let k = 0; k < d.length; k += 40004) luz += d[k] + d[k + 1] + d[k + 2];
+      if (luz) break;
+      await new Promise(r => setTimeout(r, 150)); // aún sin descifrar
+    }
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    c.width = 200;
+    c.height = Math.round((H * 200) / W);
+    x.drawImage(imagen, 0, 0, c.width, c.height);
+    const peq = x.getImageData(0, 0, c.width, c.height),
+      t = new THREE.DataTexture(new Uint8Array(d.buffer), W, H);
     t.colorSpace = THREE.NoColorSpace;
-    t.generateMipmaps = true;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;
     t.anisotropy = 4;
-    t.needsUpdate = true;
-    const W = imagen.width,
-      H = imagen.height,
-      c = document.createElement('canvas'),
-      k = 200 / W;
-    c.width = 200;
-    c.height = Math.round(H * k);
-    const x = c.getContext('2d', { willReadFrequently: true });
-    x.drawImage(imagen, 0, 0, c.width, c.height);
-    this.fotos[id] = { t, W, H, peq: x.getImageData(0, 0, c.width, c.height) };
+    t.flipY = false;
+    // con niveles reducidos se ve más limpia; si la gráfica no los hace bien, sin ellos
+    for (const niveles of [true, false]) {
+      t.generateMipmaps = niveles;
+      t.minFilter = niveles ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+      t.needsUpdate = true;
+      this.r.initTexture(t);
+      if (this._fotoBien(t, d)) break;
+      t.dispose();
+    }
+    t.source.data = { width: W, height: H, data: null }; // ya está en la gráfica: aquí sobra
+    this.fotos[id] = { t, W, H, peq };
     this.camaraFoto(id, cam);
+  }
+  // compara lo que ha llegado a la gráfica con la imagen de partida
+  _fotoBien(t, d) {
+    const r = this.r,
+      n = 16,
+      rt = new THREE.WebGLRenderTarget(n, n, { depthBuffer: false }),
+      px = new Uint8Array(n * n * 4),
+      media = (l, paso) => {
+        let s = 0,
+          k = 0;
+        for (let i = 0; i < l.length; i += paso) {
+          s += l[i] + l[i + 1] + l[i + 2];
+          k++;
+        }
+        return s / k / 3;
+      };
+    this._copia({ texture: t }, rt, 1);
+    r.readRenderTargetPixels(rt, 0, 0, n, n, px);
+    r.setRenderTarget(null);
+    rt.dispose();
+    return Math.abs(media(px, 4) - media(d, 5012)) < 30;
   }
   camaraFoto(id, cam) {
     const f = this.fotos[id],

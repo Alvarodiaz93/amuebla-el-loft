@@ -1,19 +1,21 @@
 import { Motor, vistaFoto, vistaPlanta, vistaMaqueta, encuadre, anguloInicial, proyectar, rayo } from './motor.js';
 import { LOFT, seVen, corta as cortaFijo } from './piso.js';
 import { FOTOS } from './piso/fotos.js';
-import { TIPOS, GRUPOS, ORDEN, ACABADOS, TELAS, completar, geometria, partes, usos } from './muebles.js';
 import {
-  comprobar,
-  ajustar,
-  envuelve,
-  paredCerca,
-  entreParedes,
-  hueco,
-  poli,
-  aMundo,
-  aLocal,
-  nombreDe,
-} from './avisos.js';
+  TIPOS,
+  GRUPOS,
+  ORDEN,
+  ACABADOS,
+  TELAS,
+  completar,
+  geometria,
+  partes,
+  rango,
+  arrimada,
+  gradosDe,
+} from './muebles.js';
+import { comprobar, ajustar, paredCerca, entreParedes, hueco } from './avisos.js';
+import { aMundo, aLocal, poli, envuelve, acerca } from './sitio.js';
 import { EJEMPLOS } from './piso/ejemplos.js';
 import { nuevoId, cm, tope, num, sanear, deEjemplo, codificar, descodificar } from './disenos.js';
 
@@ -32,9 +34,11 @@ const CLAVE = 'amuebla:' + LOFT.id,
   ancha = matchMedia('(min-width:980px)');
 
 // ---------- estado ----------
-const E = { dis: [], cur: '', modo: '3d', foto: FOTOS[0]?.id, sel: null, panel: '' }; // panel: '' | 'cat' | 'editar'
+// panel: '' | 'cat' | 'editar'. silla: cuál de las sillas de la mesa elegida. ver: solo mirar, no se puede cambiar nada
+const E = { dis: [], cur: '', modo: '3d', foto: FOTOS[0]?.id, sel: null, silla: null, panel: '', ver: false };
 const D = () => E.dis.find(d => d.id === E.cur) || E.dis[0],
-  sel = () => E.sel && D().muebles.find(m => m.id === E.sel);
+  sel = () => E.sel && D().muebles.find(m => m.id === E.sel),
+  sillasDe = m => TIPOS[m.tipo].sillas?.(m.p) || [];
 function leer() {
   let g = null;
   try {
@@ -46,6 +50,7 @@ function leer() {
     E.cur = l.some(d => d.id === g.cur) ? g.cur : l[0].id;
     if (['3d', 'plano', ...(FOTOS.length ? ['foto'] : [])].includes(g.modo)) E.modo = g.modo;
     if (FOTOS.some(f => f.id === g.foto)) E.foto = g.foto;
+    E.ver = !!g.ver && l.some(d => d.muebles.length);
     return;
   }
   E.dis = [{ id: nuevoId(), nombre: 'Mi diseño', muebles: [] }];
@@ -53,7 +58,7 @@ function leer() {
 }
 function escribir() {
   try {
-    localStorage.setItem(CLAVE, JSON.stringify({ dis: E.dis, cur: E.cur, modo: E.modo, foto: E.foto }));
+    localStorage.setItem(CLAVE, JSON.stringify({ dis: E.dis, cur: E.cur, modo: E.modo, foto: E.foto, ver: E.ver }));
   } catch {}
 }
 
@@ -75,6 +80,7 @@ function ir(n) {
   E.cur = s.cur;
   D().muebles = s.m;
   if (!sel()) E.sel = null;
+  E.silla = null;
   montar();
   revisar();
   escribir();
@@ -240,14 +246,27 @@ function marcas() {
       { x0: a.x0 - w, x1: a.x0, z0: a.z0, z1: a.z1 },
       { x0: a.x1, x1: a.x1 + w, z0: a.z0, z1: a.z1 },
     ])
-      l.push({ p: poli(m, q), color: col, alfa: 0.96 });
+      l.push({ p: poli(giraComo(m, r), corre(r, q)), color: col, alfa: 0.96 });
   };
+  // una silla girada se marca girada: se dibuja como un mueble aparte, con su centro y su giro
+  const centro = r => [(r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2],
+    giraComo = (m, r) => {
+      if (!r.g) return m;
+      const [x, z] = aMundo(m, ...centro(r));
+      return { x, z, giro: m.giro + r.g };
+    },
+    corre = (r, q) => {
+      if (!r.g) return q;
+      const [x, z] = centro(r);
+      return { x0: q.x0 - x, x1: q.x1 - x, z0: q.z0 - z, z1: q.z1 - z };
+    };
   const suelo = m => {
     const r = partes(m.tipo, m.p).filter(r => !r.silla && r.y0 < 0.5);
     return r.length ? r : [{ x0: -m.p.w / 2, x1: m.p.w / 2, z0: -m.p.d / 2, z1: m.p.d / 2 }];
   };
   for (const m of D().muebles) if (malos.has(m.id) && m !== s) for (const r of suelo(m).slice(0, 1)) tira(m, r, ro);
-  if (s) for (const r of suelo(s)) tira(s, r, malos.has(s.id) ? ro : az);
+  if (s && E.silla !== null) for (const r of partes(s.tipo, s.p)) r.n === E.silla && tira(s, r, az);
+  else if (s) for (const r of suelo(s)) tira(s, r, malos.has(s.id) ? ro : az);
   motor.marcas(l);
 }
 
@@ -345,19 +364,18 @@ function corta(o, d, r) {
   }
   return a;
 }
-// recuadro que ocupa un mueble en pantalla
-function enPantalla(m, v) {
+// recuadro que ocupa en pantalla un mueble o una sola de sus sillas
+function enPantalla(m, v, n = null) {
   let q = [9e9, 9e9, -9e9, -9e9];
-  for (const r of partes(m.tipo, m.p))
-    for (const x of [r.x0, r.x1])
-      for (const z of [r.z0, r.z1]) {
-        const [X, Y] = aMundo(m, x, z);
-        for (const y of [r.y0, r.y1]) {
-          const p = proyectar(v, [X, y, Y], sw, sh);
-          if (p.w < 0.1) return null;
-          q = [Math.min(q[0], p.x), Math.min(q[1], p.y), Math.max(q[2], p.x), Math.max(q[3], p.y)];
-        }
+  for (const r of partes(m.tipo, m.p)) {
+    if (n !== null && r.n !== n) continue;
+    for (const [X, Z] of poli(m, r))
+      for (const y of [r.y0, r.y1]) {
+        const p = proyectar(v, [X, y, Z], sw, sh);
+        if (p.w < 0.1) return null;
+        q = [Math.min(q[0], p.x), Math.min(q[1], p.y), Math.max(q[2], p.x), Math.max(q[3], p.y)];
       }
+  }
   return q;
 }
 // qué parte de un mueble queda a la vista, de 0 a 1. En una foto cuenta la foto entera, y nada si hay una pared delante
@@ -369,14 +387,17 @@ function aLaVista(m, v) {
   return parte(q[0], q[2], x, x + w) * parte(q[1], q[3], y, y + h);
 }
 const fuera = (q, x, y) => Math.hypot(Math.max(q[0] - x, 0, x - q[2]), Math.max(q[1] - y, 0, y - q[3]));
-function tocado(x, y, dedo) {
+const tocado = (x, y, dedo) => bajoDedo(x, y, dedo)?.m || null;
+// { m, n }: el mueble y, si lo tocado es una de sus sillas, cuál
+function bajoDedo(x, y, dedo) {
   const v = vista(),
     { o, d } = rayo(v, x, y, sw, sh),
     s = sel();
   // el elegido manda si es pequeño y el dedo cae cerca: un dedo tapa más que una silla
   if (dedo && s && !TIPOS[s.tipo].suelo) {
-    const q = enPantalla(s, v);
-    if (q && q[2] - q[0] < 90 && q[3] - q[1] < 120 && fuera(q, x, y) < 16) return s;
+    const q = enPantalla(s, v, E.silla);
+    if (q && q[2] - q[0] < 90 && q[3] - q[1] < 120 && fuera(q, x, y) < 16 && (E.silla !== null || !sillasDe(s).length))
+      return { m: s, n: E.silla };
   }
   let tapa = 1e9;
   if (E.modo !== 'plano')
@@ -397,10 +418,10 @@ function tocado(x, y, dedo) {
       if (TIPOS[m.tipo].suelo) t += 60;
       // en la maqueta la parte alta de un tabique se transparenta: se elige lo que se ve detrás
       else if (E.modo === '3d' && TIPOS[m.tipo].separa && O[1] + V[1] * t > 1) t += 30;
-      if (!mejor || t < mejor.t) mejor = { t, m };
+      if (!mejor || t < mejor.t) mejor = { t, m, n: r.n ?? null };
     }
   }
-  if (mejor && !TIPOS[mejor.m.tipo].suelo) return mejor.m;
+  if (mejor && !TIPOS[mejor.m.tipo].suelo) return mejor;
   // nada justo debajo: vale el mueble más cercano al dedo
   let c = null;
   for (const m of D().muebles) {
@@ -408,9 +429,9 @@ function tocado(x, y, dedo) {
     const q = enPantalla(m, v);
     if (!q) continue;
     const e = fuera(q, x, y);
-    if (e < (dedo ? 20 : 5) && (!c || e < c.e)) c = { e, m };
+    if (e < (dedo ? 20 : 5) && (!c || e < c.e)) c = { e, m, n: null };
   }
-  return c?.m || mejor?.m || null;
+  return c || mejor;
 }
 function enSuelo(x, y) {
   const { o, d } = rayo(vista(), x, y, sw, sh);
@@ -443,10 +464,11 @@ for (const t of ['touchstart', 'touchmove'])
     },
     { passive: false },
   );
-function agarrar(m, p) {
-  const v = vista(),
-    a = proyectar(v, [m.x, 0, m.z], sw, sh);
-  return { t: 'mueve', m, p, u: p, a, ini: [m.x, m.z, m.giro] };
+function agarrar(m, p, n = null) {
+  const q = n === null ? null : sillasDe(m)[n],
+    [x, z] = q ? aMundo(m, q[0], q[1]) : [m.x, m.z],
+    a = proyectar(vista(), [x, 0, z], sw, sh);
+  return { t: 'mueve', m, n: q ? n : null, p, u: p, a };
 }
 lz.addEventListener('pointerdown', e => {
   if (boton(e) || !motor) return;
@@ -471,9 +493,11 @@ lz.addEventListener('pointerdown', e => {
   }
   if (dedos.size > 2) return;
   const dedo = e.pointerType !== 'mouse',
-    m = e.button ? null : tocado(p.x, p.y, dedo);
-  if (m) {
-    G = agarrar(m, p);
+    q = e.button || E.ver ? null : bajoDedo(p.x, p.y, dedo);
+  if (q) {
+    // las sillas van con su mesa. Tocar una cuando la mesa ya está elegida la suelta: a partir de ahí se arrastra sola
+    G = agarrar(q.m, p, E.sel === q.m.id && E.silla !== null ? q.n : null);
+    G.toca = E.sel === q.m.id ? q.n : null;
     G.dedo = dedo;
     lz.classList.add('lleva');
   } else G = { t: 'vista', p, z: { ...zAct() }, boton: e.button, may: e.shiftKey };
@@ -482,7 +506,7 @@ lz.addEventListener('pointermove', e => {
   if (!motor) return;
   const p = pos(e);
   if (!dedos.has(e.pointerId)) {
-    if (e.pointerType === 'mouse' && !G) lz.classList.toggle('sobre', !boton(e) && !!tocado(p.x, p.y));
+    if (e.pointerType === 'mouse' && !G) lz.classList.toggle('sobre', !E.ver && !boton(e) && !!tocado(p.x, p.y));
     return;
   }
   dedos.set(e.pointerId, p);
@@ -499,7 +523,7 @@ lz.addEventListener('pointermove', e => {
   if (!G.act) {
     if (Math.hypot(dx, dy) < (e.pointerType === 'mouse' ? 3 : 6)) return;
     G.act = vivo = true;
-    if (G.t === 'mueve' && E.sel !== G.m.id) elegir(G.m.id);
+    if (G.t === 'mueve' && (E.sel !== G.m.id || E.silla !== G.n)) elegir(G.m.id, G.n);
   }
   if (G.t === 'mueve') {
     G.u = p;
@@ -541,12 +565,17 @@ function paso() {
     }
   }
   const [x, y] = enSuelo(a.x + u.x - p.x, a.y + u.y - p.y);
-  if (!G.alt && !m.libre && TIPOS[m.tipo].pared && !(m.p.y > 0)) {
-    const w = paredCerca(m, x, y, D().muebles);
-    if (w) m.giro = w.giro;
+  if (G.n !== null) llevarSilla(m, G.n, x, y);
+  else {
+    if (!G.alt && !m.libre && TIPOS[m.tipo].pared && !(m.p.y > 0)) {
+      // de espaldas a la pared que tenga cerca, si girado cabe ahí
+      const w = paredCerca(m, x, y, D().muebles),
+        q = w && w.giro !== m.giro && acerca({ ...m, giro: w.giro }, x, y);
+      if (q && Math.hypot(q[0] - x, q[1] - y) < 0.6) m.giro = w.giro;
+    }
+    Object.assign(m, ajustar(m, x, y, D().muebles, !G.alt));
+    motor.mover(m.id, m.x, m.p.y || 0, m.z, m.giro);
   }
-  Object.assign(m, ajustar(m, x, y, D().muebles, !G.alt));
-  motor.mover(m.id, m.x, m.p.y || 0, m.z, m.giro);
   malos = new Set(
     comprobar(D().muebles, m.id)
       .avisos.filter(a => a.nivel === 2)
@@ -556,6 +585,24 @@ function paso() {
   motor.tocar(true);
   pintarCapa();
 }
+// mueve una silla de una mesa sin mover la mesa
+function llevarSilla(m, n, X, Z, a) {
+  const T = TIPOS[m.tipo],
+    l = sillasDe(m).map(q => [...q]),
+    [x, z] = aLocal(m, X, Z);
+  let q = [x, z, a ?? l[n][2]];
+  if (a === undefined) q = arrimada(q, m.p);
+  const suelta = {
+      tipo: 'silla',
+      giro: (m.giro + gradosDe(q[2])) % 360,
+      p: completar('silla', { tipo: T.estiloSilla(m.p) }),
+    },
+    s = acerca(suelta, ...aMundo(m, q[0], q[1]));
+  if (!s) return;
+  l[n] = [...aLocal(m, ...s), q[2]];
+  m.p = T.conSillas(m.p, l);
+  pintarMueble(m);
+}
 function soltar() {
   const g = G;
   G = null;
@@ -563,7 +610,7 @@ function soltar() {
   lz.classList.remove('lleva');
   if (!g) return;
   if (g.t === 'mueve') {
-    if (!g.act) return elegir(g.m.id);
+    if (!g.act) return elegir(g.m.id, g.toca);
     G = g;
     paso();
     G = null;
@@ -574,10 +621,12 @@ function soltar() {
     return tras();
   }
   if (g.t === 'vista' && !g.act && !g.boton) {
+    if (E.ver) return tocarVer(g.p);
     const s = sel();
     if (tocaSuelo && s) {
       const [x, y] = enSuelo(g.p.x, g.p.y);
-      Object.assign(s, ajustar(s, x, y, D().muebles));
+      if (E.silla !== null) llevarSilla(s, E.silla, x, y);
+      else Object.assign(s, ajustar(s, x, y, D().muebles));
       pintarMueble(s);
       return tras();
     }
@@ -612,7 +661,7 @@ lz.addEventListener('pointercancel', e => {
   else {
     G = null;
     vivo = false;
-    elegir(g.m.id);
+    elegir(g.m.id, g.toca);
   }
   tocaSuelo = true;
   pista('Toca el suelo donde quieras ponerlo', 6000);
@@ -659,10 +708,32 @@ function panea(z, z0, dx, dy) {
   z.z = z0.z - a * s + b * c;
 }
 
+// ---------- editar o solo ver ----------
+function quehacer(ver) {
+  if (E.panel === 'editar') cerrarEditar();
+  pista('');
+  Object.assign(E, { ver, panel: '', sel: null, silla: null });
+  escribir();
+  marcas();
+  pintar(true);
+  medir();
+  redibuja();
+}
+// en el modo Ver, tocar no elige nada: abre y cierra lo que se pueda abrir
+function tocarVer(p) {
+  const m = tocado(p.x, p.y, true);
+  if (m && abrible(m)) abrir(m);
+}
+
 // ---------- acciones ----------
-function elegir(id) {
-  if (E.sel !== id && E.panel === 'editar') cerrarEditar();
+function elegir(id, n = null) {
+  if ((E.sel !== id || E.silla !== n) && E.panel === 'editar') cerrarEditar();
+  if (id && E.sel !== id && !E.vistoSillas && sillasDe(D().muebles.find(m => m.id === id)).length > 1) {
+    E.vistoSillas = 1;
+    pista('Toca una silla para moverla sola', 4500);
+  }
   E.sel = id;
+  E.silla = n;
   if (id && E.panel === 'cat') E.panel = '';
   marcas();
   pintar(true);
@@ -681,6 +752,7 @@ function anadir(tipo) {
   D().muebles.push(m);
   pintarMueble(m);
   E.sel = m.id;
+  E.silla = null;
   // si en esta foto no hay sitio para él, se pasa a la que mejor lo enseña
   let otra = foto && aLaVista(m, v) < 0.3;
   if (otra) {
@@ -707,6 +779,13 @@ function anadir(tipo) {
 }
 function quitar(m) {
   if (E.panel === 'editar') cerrarEditar();
+  if (E.silla !== null) {
+    const l = sillasDe(m).filter((_, i) => i !== E.silla);
+    m.p = TIPOS[m.tipo].conSillas(m.p, l);
+    E.silla = null;
+    pintarMueble(m);
+    return tras();
+  }
   const l = D().muebles;
   l.splice(l.indexOf(m), 1);
   motor.quitar(m.id);
@@ -714,11 +793,25 @@ function quitar(m) {
   E.sel = null;
   tras();
 }
-function girar(m, g) {
-  m.giro = (Math.round(m.giro / 15) * 15 + g + 360) % 360;
-  m.libre = true;
-  Object.assign(m, ajustar(m, m.x, m.z, [], false));
+// gira sin salirse: se aparta lo justo de la pared. Con «g» se prueba ese giro; si no cabe, devuelve false
+function ponGiro(m, g) {
+  const giro = ((g % 360) + 360) % 360,
+    q = acerca({ ...m, giro }, m.x, m.z);
+  if (!q || Math.hypot(q[0] - m.x, q[1] - m.z) > 1.2) return false;
+  Object.assign(m, { giro, x: q[0], z: q[1], libre: true });
   pintarMueble(m);
+  return true;
+}
+const NOGIRA = 'Girado no cabe aquí. Llévalo a un sitio más amplio';
+function girar(m, g) {
+  if (E.silla !== null) {
+    const q = sillasDe(m)[E.silla];
+    llevarSilla(m, E.silla, ...aMundo(m, q[0], q[1]), q[2] - (Math.sign(g) * Math.PI) / 4);
+    return tras();
+  }
+  const base = Math.round(m.giro / 15) * 15;
+  // si de lado no cabe, el siguiente que quepa
+  if (![1, 2, 3].some(k => ponGiro(m, base + g * k))) pista(NOGIRA, 4000);
   tras();
 }
 function duplicar(m) {
@@ -742,6 +835,16 @@ function duplicar(m) {
   D().muebles.push(mejor[1]);
   pintarMueble(mejor[1]);
   E.sel = n.id;
+  E.silla = null;
+  tras();
+}
+// todas las sillas a su sitio de partida
+function recolocar(m) {
+  E.silla = null;
+  if (m.p.sil) m.p = { ...m.p, sil: '' };
+  const q = acerca(m, m.x, m.z);
+  if (q) [m.x, m.z] = q;
+  pintarMueble(m);
   tras();
 }
 let anim = 0;
@@ -775,19 +878,46 @@ function abrir(m) {
   };
   requestAnimationFrame(cuadro);
 }
+// Cambia una medida u opción. Si así no cabe donde está, una medida se queda en lo más que cabe y una opción no cambia
 function cambiar(m, k, v, fin) {
-  const p = { ...m.p, [k]: v },
-    d0 = m.p.d;
-  TIPOS[m.tipo].alCambiar?.(p, k);
-  m.p = completar(m.tipo, p);
-  const [ux, uz] = aMundo({ ...m, x: 0, z: 0 }, 0, 1);
-  let x = m.x,
-    z = m.z;
-  if (m.p.d !== d0 && TIPOS[m.tipo].pared) {
-    x += (ux * (m.p.d - d0)) / 2;
-    z += (uz * (m.p.d - d0)) / 2;
-  } // si crece de fondo, la espalda se queda en su sitio
-  Object.assign(m, ajustar(m, x, z, [], false));
+  const T = TIPOS[m.tipo],
+    c = T.campos.find(c => c.k === k),
+    antes = m.p,
+    con = v => {
+      const p = { ...antes, [k]: v };
+      T.alCambiar?.(p, k, antes);
+      return completar(m.tipo, p);
+    },
+    talla = p =>
+      partes(m.tipo, p).reduce(
+        (a, r) => [Math.max(a[0], -r.x0), Math.max(a[1], r.x1), Math.max(a[2], -r.z0), Math.max(a[3], r.z1)],
+        [0, 0, 0, 0],
+      ),
+    t0 = talla(antes),
+    [ux, uz] = aMundo({ ...m, x: 0, z: 0 }, 0, 1);
+  // sitio que tendría con esas medidas, sin apartarse más de lo que ha crecido
+  const prueba = p => {
+    const f = T.pared ? (p.d - antes.d) / 2 : 0, // si crece de fondo, la espalda se queda en su sitio
+      x = m.x + ux * f,
+      z = m.z + uz * f,
+      q = acerca({ ...m, p }, x, z),
+      crece = talla(p).reduce((s, t, i) => s + Math.abs(t - t0[i]), 0);
+    return q && Math.hypot(q[0] - x, q[1] - z) <= crece + 0.02 ? { p, x: q[0], z: q[1] } : null;
+  };
+  let r = prueba(con(v));
+  if (!r && (c?.t === 'cm' || c?.t === 'n')) {
+    const u = c.t === 'cm' ? 100 : 1;
+    let a = Math.round(antes[k] * u),
+      b = Math.round(v * u);
+    while (Math.abs(b - a) > 1) {
+      const n = Math.round((a + b) / 2),
+        q = prueba(con(n / u));
+      if (q) [a, r] = [n, q];
+      else b = n;
+    }
+    pista('Aquí ya no cabe más. Llévalo a un sitio más amplio', 3500);
+  } else if (!r) pista('Así no cabe aquí. Llévalo antes a un sitio más amplio', 4500);
+  if (r) Object.assign(m, r);
   pintarMueble(m);
   if (fin) return tras();
   marcas();
@@ -863,20 +993,24 @@ function pintar(arriba) {
     n = D().muebles.length,
     cp = $('#campos');
   if (!s && E.panel === 'editar') E.panel = '';
+  app.toggleAttribute('data-ver', E.ver);
+  $$('.quehacer button').forEach(b => b.setAttribute('aria-selected', (b.dataset.v === '1') === E.ver));
   app.toggleAttribute('data-sel', !!s);
   app.toggleAttribute('data-editar', E.panel === 'editar');
   app.toggleAttribute('data-cat', E.panel === 'cat');
   $('#nomDis').textContent = D().nombre;
   $('#bCmp').hidden = E.dis.length < 2;
   $('#deshacer').disabled = H.i <= 0;
-  $('#rehacer').hidden = H.i >= H.l.length - 1;
-  $('#pieT').innerHTML = n
-    ? 'Toca un mueble para girarlo, cambiarlo o quitarlo'
-    : 'El loft está vacío. ' +
-      (EJEMPLOS.length ? '<button class="lk" data-ej>Ver un ejemplo</button>' : 'Empieza por el mueble más grande');
+  $('#rehacer').disabled = H.i >= H.l.length - 1;
+  $('#pieT').innerHTML = E.ver
+    ? 'Arrastra para mirar alrededor. Toca un armario para abrirlo'
+    : n
+      ? 'Toca un mueble para girarlo, cambiarlo o quitarlo'
+      : 'El loft está vacío. ' +
+        (EJEMPLOS.length ? '<button class="lk" data-ej>Ver un ejemplo</button>' : 'Empieza por el mueble más grande');
   const na = resumen.avisos.length,
     ch = $('#aviso');
-  ch.hidden = !na;
+  ch.hidden = !na || E.ver;
   ch.className = 'flota' + (na && resumen.avisos[0].nivel === 2 ? ' n2' : '');
   ch.lastElementChild.textContent = na === 1 ? '1 aviso' : na + ' avisos';
   const y = cp.scrollTop,
@@ -884,10 +1018,15 @@ function pintar(arriba) {
   $('#acts').hidden = !s;
   $('#fX').hidden = !s;
   if (s) {
-    $('#fNom').textContent = titulo(s);
-    $('#fMed').textContent = medidas(s.p);
+    const una = E.silla !== null;
+    $('#fNom').textContent = una ? 'Silla' : titulo(s);
+    $('#fMed').textContent = una ? 'Arrástrala para moverla sola' : medidas(s.p);
+    for (const a of ['recolocar', 'entera']) $(`[data-a=${a}]`).hidden = !una;
+    for (const a of ['editar', 'copiar']) $(`[data-a=${a}]`).hidden = una;
+    $('[data-a=recolocar]').disabled = !s.p.sil;
+    $('[data-a=entera] span').textContent = titulo(s) + ' entera';
     const ab = $('[data-a=abrir]');
-    ab.hidden = !abrible(s);
+    ab.hidden = una || !abrible(s);
     ab.lastElementChild.textContent = s.p.abierto ? 'Cerrar' : 'Abrir';
     $('#bEditar').setAttribute('aria-pressed', E.panel === 'editar');
     $('#bEditar').lastElementChild.textContent = E.panel === 'editar' ? 'Listo' : 'Cambiar';
@@ -912,12 +1051,13 @@ function pintar(arriba) {
 const PORC = (v, a, b) => (((v - a) / (b - a)) * 100).toFixed(1) + '%';
 function campo(c, m) {
   const v = m.p[c.k],
+    [min, max] = rango(c, m.p),
     id = 'c-' + c.k,
     L = esc(c.l),
     l = L.toLowerCase();
   if (c.t === 'cm') {
-    const a = cm(c.min),
-      b = cm(c.max),
+    const a = cm(min),
+      b = cm(max),
       n = cm(v);
     return `<div class="f fila2"><label for="${id}">${L}</label><div class="pas"><button data-k="${c.k}" data-paso="-1" aria-label="Menos ${l}">−</button><input id="${id}" data-k="${c.k}" data-cm type="number" inputmode="numeric" min="${a}" max="${b}" value="${n}"><span>cm</span><button data-k="${c.k}" data-paso="1" aria-label="Más ${l}">+</button></div><input type="range" id="${id}-r" data-k="${c.k}" min="${a}" max="${b}" step="1" value="${n}" style="--v:${PORC(n, a, b)}" aria-label="${L}"></div>`;
   }
@@ -943,17 +1083,29 @@ function campo(c, m) {
   }
   return `<div class="f"><label for="${id}">${L}</label><input type="text" id="${id}" data-k="${c.k}" maxlength="30" value="${esc(v)}"></div>`;
 }
+const campoGiro = g =>
+  `<div class="f fila2"><label for="c-giro">Giro</label><div class="pas"><button data-gir="-15" aria-label="Girar 15 grados a la izquierda">−</button><input id="c-giro" type="number" inputmode="numeric" min="0" max="359" value="${Math.round(g)}"><span>°</span><button data-gir="15" aria-label="Girar 15 grados a la derecha">+</button></div></div>`;
 function campos(m) {
+  if (E.silla !== null) return campoGiro(gradosDe(sillasDe(m)[E.silla][2]));
   return (
     listaAvisos(resumen.avisos.filter(a => a.ids.includes(m.id))).replace(/data-ir="[^"]*"/g, 'disabled') +
     (TIPOS[m.tipo].separa ? '<button class="btn" id="bEntre">Ajustar de pared a pared</button>' : '') +
+    (m.p.sil ? '<button class="btn" id="bRecoloca">Recolocar las sillas</button>' : '') +
     (TIPOS[m.tipo].dato ? `<p class="dato">${TIPOS[m.tipo].dato(m.p)}</p>` : '') +
     TIPOS[m.tipo].campos
       .filter(c => c.k !== 'abierto' && (!c.si || c.si(m.p)))
       .map(c => campo(c, m))
       .join('') +
-    `<div class="f fila2"><label for="c-giro">Giro</label><div class="pas"><button data-gir="-15" aria-label="Girar 15 grados a la izquierda">−</button><input id="c-giro" type="number" inputmode="numeric" min="0" max="359" value="${Math.round(m.giro)}"><span>°</span><button data-gir="15" aria-label="Girar 15 grados a la derecha">+</button></div></div>`
+    campoGiro(m.giro)
   );
+}
+// giro escrito o por pasos, del mueble o de la silla elegida
+function giraA(m, g) {
+  if (E.silla !== null) {
+    const q = sillasDe(m)[E.silla];
+    llevarSilla(m, E.silla, ...aMundo(m, q[0], q[1]), (-g * Math.PI) / 180);
+  } else if (!ponGiro(m, g)) pista(NOGIRA, 4000);
+  tras();
 }
 const cp = $('#campos');
 cp.addEventListener('click', e => {
@@ -965,23 +1117,19 @@ cp.addEventListener('click', e => {
   if (d.ir) return elegir(d.ir);
   if (!m) return;
   if (b.id === 'bEntre') return dePared(m);
-  if (d.gir) {
-    m.giro = (m.giro + +d.gir + 360) % 360;
-    m.libre = true;
-    Object.assign(m, ajustar(m, m.x, m.z, [], false));
-    pintarMueble(m);
-    return tras();
-  }
+  if (b.id === 'bRecoloca') return recolocar(m);
+  if (d.gir) return giraA(m, (E.silla === null ? m.giro : gradosDe(sillasDe(m)[E.silla][2])) + +d.gir);
   const c = TIPOS[m.tipo].campos.find(c => c.k === d.k);
   if (!c) return;
   if ('sw' in d) return cambiar(m, c.k, !m.p[c.k], true);
   if (d.v !== undefined) return cambiar(m, c.k, d.v, true);
   if (d.paso) {
     const s = +d.paso,
+      [min, max] = rango(c, m.p),
       v =
         c.t === 'cm'
-          ? tope((cm(m.p[c.k]) + s * (cm(m.p[c.k]) % 5 || c.max < 0.8 ? 1 : 5)) / 100, c.min, c.max)
-          : tope(m.p[c.k] + s, c.min, c.max);
+          ? tope((cm(m.p[c.k]) + s * (cm(m.p[c.k]) % 5 || c.max < 0.8 ? 1 : 5)) / 100, min, max)
+          : tope(m.p[c.k] + s, min, max);
     if (v !== m.p[c.k]) cambiar(m, c.k, v, true);
   }
 });
@@ -1007,16 +1155,10 @@ cp.addEventListener('change', e => {
     k = i.dataset.k,
     m = sel();
   if (!m) return;
-  if (i.id === 'c-giro') {
-    m.giro = ((num(i.value, 0) % 360) + 360) % 360;
-    m.libre = true;
-    Object.assign(m, ajustar(m, m.x, m.z, [], false));
-    pintarMueble(m);
-    return tras();
-  }
+  if (i.id === 'c-giro') return giraA(m, num(i.value, 0));
   if (!k) return;
   const c = TIPOS[m.tipo].campos.find(c => c.k === k);
-  if (c.t === 'cm') cambiar(m, k, tope(num(i.value, cm(m.p[k])) / 100, c.min, c.max), true);
+  if (c.t === 'cm') cambiar(m, k, tope(num(i.value, cm(m.p[k])) / 100, ...rango(c, m.p)), true);
   else if (i.type === 'color') cambiar(m, k, i.value, true);
   else tras();
 });
@@ -1030,9 +1172,18 @@ $('#acts').addEventListener('click', e => {
     editar: () => (E.panel === 'editar' ? cerrarEditar() : editar(m)),
     copiar: () => duplicar(m),
     quitar: () => quitar(m),
+    recolocar: () => recolocar(m),
+    entera: () => elegir(m.id),
   })[a]();
 });
 $('#fX').onclick = () => elegir(null);
+$$('.quehacer').forEach(
+  q =>
+    (q.onclick = e => {
+      const b = e.target.closest('button');
+      if (b && motor) quehacer(b.dataset.v === '1');
+    }),
+);
 $('#bAdd').onclick = () => {
   E.panel = 'cat';
   pintar();
@@ -1092,7 +1243,7 @@ $('.cats').addEventListener('pointerdown', e => {
       pintarMueble(m);
       E.sel = m.id;
       vivo = true;
-      G = { t: 'mueve', act: true, m, p, u: p, a: p, ini: [] };
+      G = { t: 'mueve', act: true, m, n: null, p, u: p, a: p };
     }
     G.u = p;
     G.alt = ev.altKey;
@@ -1129,8 +1280,9 @@ const nombreLibre = b => {
 function usar(d) {
   if (E.panel === 'editar') cerrarEditar();
   E.cur = d.id;
-  E.sel = null;
+  E.sel = E.silla = null;
   E.panel = '';
+  if (!d.muebles.length) E.ver = false; // un loft vacío es para empezar a colocar
   H.l = [];
   H.i = -1;
   montar();
@@ -1366,6 +1518,7 @@ async function recibir() {
   try {
     const d = await descodificar(h.slice(3)),
       igual = E.dis.find(o => firma(o) === firma(d));
+    E.ver = d.muebles.length > 0; // quien recibe un diseño, primero lo mira
     if (igual) E.cur = igual.id;
     else {
       if (E.dis.length === 1 && !E.dis[0].muebles.length) E.dis = [];
@@ -1497,6 +1650,7 @@ $$('dialog').forEach(d =>
 );
 addEventListener('keydown', e => {
   if (e.target.closest?.('input,select,dialog') || !motor) return;
+  if (E.ver) return;
   const m = sel(),
     k = e.key.toLowerCase(),
     c = e.ctrlKey || e.metaKey;
@@ -1523,13 +1677,18 @@ addEventListener('keydown', e => {
   const f = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
   if (f) {
     e.preventDefault();
-    const a = proyectar(vista(), [m.x, 0, m.z], sw, sh),
+    const una = E.silla === null ? null : sillasDe(m)[E.silla],
+      [x, z] = una ? aMundo(m, una[0], una[1]) : [m.x, m.z],
+      a = proyectar(vista(), [x, 0, z], sw, sh),
       q = enSuelo(a.x + f[0] * 30, a.y + f[1] * 30),
-      dx = q[0] - m.x,
-      dz = q[1] - m.z,
+      dx = q[0] - x,
+      dz = q[1] - z,
       s = e.shiftKey ? 0.01 : 0.05,
-      h = Math.abs(dx) > Math.abs(dz);
-    Object.assign(m, ajustar(m, m.x + (h ? Math.sign(dx) * s : 0), m.z + (h ? 0 : Math.sign(dz) * s), [], false));
+      h = Math.abs(dx) > Math.abs(dz),
+      nx = x + (h ? Math.sign(dx) * s : 0),
+      nz = z + (h ? 0 : Math.sign(dz) * s);
+    if (una) llevarSilla(m, E.silla, nx, nz, una[2]);
+    else Object.assign(m, ajustar(m, nx, nz, [], false));
     pintarMueble(m);
     marcas();
     redibuja(true);
@@ -1539,6 +1698,18 @@ addEventListener('keydown', e => {
 });
 
 // ---------- arranque ----------
+const rotas = new Set();
+const traer = (f, vez = 0) =>
+  new Promise((ok, mal) => {
+    const i = new Image();
+    i.onload = () =>
+      i
+        .decode()
+        .catch(() => {})
+        .then(() => ok(i));
+    i.onerror = () => (vez < 2 ? setTimeout(() => traer(f, vez + 1).then(ok, mal), 400) : mal(new Error('sin foto')));
+    i.src = f.url + (vez ? '?' + vez : '');
+  });
 async function arrancar() {
   $('#nota').textContent = LOFT.nota;
   $('[data-m=foto]').hidden = !FOTOS.length;
@@ -1558,13 +1729,24 @@ async function arrancar() {
   ).join('');
   fotoSel();
   await Promise.all(
-    FOTOS.map(async f => {
-      const i = new Image();
-      i.src = f.url;
-      await i.decode();
-      await motor.cargarFoto(f.id, i, f.cam);
-    }),
+    FOTOS.map(f =>
+      traer(f)
+        .then(i => motor.cargarFoto(f.id, i, f.cam))
+        .catch(() => rotas.add(f.id)),
+    ),
   );
+  // si una foto no llega, se sigue sin ella
+  for (const id of rotas) {
+    FOTOS.splice(
+      FOTOS.findIndex(f => f.id === id),
+      1,
+    );
+    $(`[data-f="${id}"]`).remove();
+  }
+  if (rotas.has(E.foto)) E.foto = FOTOS[0]?.id;
+  if (!FOTOS.length && E.modo === 'foto') E.modo = '3d';
+  $('[data-m=foto]').hidden = !FOTOS.length;
+  fotoSel();
   gl.addEventListener('webglcontextlost', e => {
     e.preventDefault();
     $('#carga').hidden = false;
@@ -1587,11 +1769,11 @@ async function arrancar() {
       H.l = [];
       H.i = -1;
       tras();
-      pista('Diseño recibido. Lo que cambies se guarda en tu navegador', 5200);
+      pista('Diseño recibido. Pulsa Editar para cambiarlo en tu copia', 5200);
     }
   });
   if (E.malEnlace) pista(E.malEnlace, 6000);
-  else if (recibido) pista('Diseño recibido. Lo que cambies se guarda en tu navegador', 5200);
+  else if (recibido) pista('Diseño recibido. Pulsa Editar para cambiarlo en tu copia', 5200);
   window.loft = {
     centro: LOFT.centro,
     pt: (x, z) => proyectar(vista(), [x, 0, z], sw, sh),

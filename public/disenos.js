@@ -1,6 +1,7 @@
 // Los diseños (qué muebles hay y dónde): se limpian al llegar de fuera y se convierten en un enlace y al revés.
 import { LOFT } from './piso.js';
 import { TIPOS, completar } from './muebles.js';
+import { acerca } from './sitio.js';
 
 export const nuevoId = () => Math.random().toString(36).slice(2, 9);
 export const cm = m => Math.round(m * 100);
@@ -11,6 +12,15 @@ const limpioId = v =>
     .replace(/[^\w-]/g, '')
     .slice(0, 40) || nuevoId();
 
+// un mueble que venga fuera de los límites entra al sitio más cercano; si así no cabe, girado
+function dentro(m) {
+  for (const g of [0, 90]) {
+    const giro = (m.giro + g) % 360,
+      q = acerca({ ...m, giro }, m.x, m.z);
+    if (q) return { ...m, giro, x: q[0], z: q[1] };
+  }
+  return m;
+}
 // Lo guardado en el navegador o recibido en un enlace puede venir roto o manipulado: solo pasa lo que se entiende.
 export function sanear(d) {
   if (!d || !Array.isArray(d.muebles)) return null;
@@ -21,8 +31,9 @@ export function sanear(d) {
       const def = completar(m.tipo),
         p = {};
       for (const [k, v] of Object.entries(m.p || {}))
-        if (k in def && typeof v === typeof def[k] && (typeof v !== 'string' || v.length < 60)) p[k] = v;
-      return {
+        if (k in def && typeof v === typeof def[k] && (typeof v !== 'string' || v.length < (k === 'sil' ? 260 : 60)))
+          p[k] = v;
+      return dentro({
         id: limpioId(m.id),
         tipo: m.tipo,
         x: tope(num(m.x, LOFT.centro[0]), 0, LOFT.W),
@@ -30,7 +41,7 @@ export function sanear(d) {
         giro: ((num(m.giro, 0) % 360) + 360) % 360,
         p: completar(m.tipo, p),
         ...(m.libre ? { libre: true } : {}),
-      };
+      });
     });
   return { id: limpioId(d.id), nombre: String(d.nombre || 'Diseño').slice(0, 40), muebles };
 }

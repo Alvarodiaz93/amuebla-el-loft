@@ -6,6 +6,8 @@ import { Malla, K, T, S, RX, RY, RZ, mul, lineal } from './malla.js';
 import { separadores } from './separadores.js';
 import { PLANO } from './piso/plano.js';
 
+const TECHO = PLANO.alto;
+
 // ---------- acabados ----------
 export const ACABADOS = {
   blanco: ['Blanco', '#efede8'],
@@ -308,8 +310,42 @@ export function silla(g, estilo, mA, mT, h = 0.45) {
   }
 }
 const mSilla = p => [acab(p.colorSilla || 'roble', 1), tela(p.telaSilla || 'antracita')];
+// ---------- sillas de una mesa o de un escritorio ----------
+// Cada una es [x, z, ángulo] respecto al centro de la mesa. Mientras nadie las toca se reparten solas; en cuanto se mueve
+// una, «sil» guarda el sitio de todas: x y z en centímetros y giro en grados, «53,-58,180;…»
+const aSil = l => l.map(([x, z, a]) => [x * 100, z * 100, (((-a * 180) / Math.PI) % 360) + 360].map(v => Math.round(v)).map((v, i) => (i > 1 ? v % 360 : v)).join(',')).join(';'); // prettier-ignore
+const deSil = s =>
+  s
+    .split(';')
+    .map(q => q.split(',').map(Number))
+    .filter(q => q.length === 3 && q.every(Number.isFinite))
+    .slice(0, 10)
+    .map(([x, z, g]) => [Math.max(-5, Math.min(5, x / 100)), Math.max(-5, Math.min(5, z / 100)), (-g * Math.PI) / 180]);
+export const gradosDe = a => ((Math.round((-a * 180) / Math.PI) % 360) + 360) % 360;
+const pieza = ([x, z, a], n, w, d, h) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y0: 0, y1: h, silla: 1, n, g: gradosDe(a) }); // prettier-ignore
+// una silla arrimada a una mesa de w x d: no se mete en el tablero y, si está cerca, la mira
+export function arrimada([x, z, a], { w, d, forma }) {
+  const M = 0.08, // lo que se puede meter debajo
+    A = Math.max(0.05, w / 2 - M),
+    B = Math.max(0.05, d / 2 - M);
+  if (forma && forma !== 'rectangular') {
+    const k = Math.hypot(x / A, z / B);
+    if (k < 1) [x, z] = k < 1e-3 ? [0, B] : [x / k, z / k];
+    return [x, z, Math.hypot(x / (w / 2 + 0.6), z / (d / 2 + 0.6)) < 1 ? Math.atan2(-x, -z) : a];
+  }
+  const dx = Math.abs(x) - A,
+    dz = Math.abs(z) - B,
+    lado = dx > dz; // por qué lado queda
+  if (dx < 0 && dz < 0) {
+    if (lado) x = Math.sign(x || 1) * A;
+    else z = Math.sign(z || 1) * B;
+  }
+  if (Math.max(dx, dz) < 0.65) a = lado ? (x > 0 ? -Math.PI / 2 : Math.PI / 2) : z > 0 ? Math.PI : 0;
+  return [x, z, a];
+}
 // posiciones de sillas alrededor de una mesa: [x, z, giro]
 function sitios(p) {
+  if (p.sil) return deSil(p.sil);
   const n = p.sillas | 0,
     r = [];
   if (!n) return r;
@@ -333,6 +369,12 @@ function sitios(p) {
   if (cab) r.push([-p.w / 2 - 0.13, 0, Math.PI / 2]);
   if (cab > 1) r.push([p.w / 2 + 0.13, 0, -Math.PI / 2]);
   return r;
+}
+
+function sitioEscritorio(p) {
+  if (!p.silla) return [];
+  if (p.sil) return deSil(p.sil).slice(0, 1);
+  return [[{ izq: 0.12, der: -0.12 }[p.cajonera] || 0, p.d / 2 + 0.12, Math.PI - 0.22]];
 }
 
 // ---------- campos reutilizados ----------
@@ -377,7 +419,7 @@ export const TIPOS = {
     },
     campos: [
       med('w', 'Ancho', 0.5, 4),
-      med('h', 'Alto', 1.2, 2.9),
+      med('h', 'Alto', 1.2, TECHO),
       med('d', 'Fondo', 0.35, 0.8),
       ops('puertas', 'Puertas', [
         ['correderas', 'Correderas'],
@@ -896,6 +938,7 @@ export const TIPOS = {
       tablero: 'roble',
       colorPatas: 'negro',
       sillas: 4,
+      sil: '',
       tipoSilla: 'madera',
       colorSilla: 'negro',
       telaSilla: 'antracita',
@@ -931,34 +974,47 @@ export const TIPOS = {
       aca('colorSilla', 'Color de las sillas', p => p.sillas > 0 && p.tipoSilla !== 'tapizada'),
       tel('telaSilla', 'Tela de las sillas', p => p.sillas > 0 && p.tipoSilla === 'tapizada'),
     ],
-    alCambiar: (p, k) => {
+    alCambiar: (p, k, a) => {
       if (k === 'forma' && p.forma === 'redonda') p.w = Math.min(p.w, 1.3);
       if (p.forma === 'redonda') p.d = p.w;
       else if (k === 'forma') {
         p.w = Math.max(p.w, 1.4);
         p.d = Math.min(p.d, 0.9);
       }
+      if (!p.sil) return;
+      const l = deSil(p.sil);
+      if (k === 'sillas') {
+        // la nueva va al primer sitio que esté libre; al quitar, sale la última
+        const auto = sitios({ ...p, sil: '' });
+        while (l.length < p.sillas)
+          l.push(
+            auto.find(([x, z]) => !l.some(([a, b]) => Math.hypot(a - x, b - z) < 0.4)) || [0, p.d / 2 + 0.6, Math.PI],
+          );
+        l.length = p.sillas;
+      } else {
+        // si la mesa crece, cada silla sigue a la misma distancia del borde
+        const lleva = (v, a, b) => (Math.abs(v) >= a / 2 ? Math.sign(v) * (Math.abs(v) - a / 2 + b / 2) : (v * b) / a);
+        for (const q of l) [q[0], q[1]] = [lleva(q[0], a.w, p.w), lleva(q[1], a.d, p.d)];
+      }
+      p.sil = aSil(l);
     },
+    sillas: sitios,
+    conSillas: (p, l) => ({ ...p, sillas: l.length, sil: aSil(l) }),
+    estiloSilla: p => p.tipoSilla,
     partes: p => [
       ...bloque(p),
-      ...sitios(p).map(([x, z]) => ({
-        x0: x - 0.22,
-        x1: x + 0.22,
-        z0: z - 0.22,
-        z1: z + 0.22,
-        y0: 0,
-        y1: 0.82,
-        silla: 1,
-      })),
+      ...sitios(p).map((q, n) => pieza(q, n, 0.44, 0.44, p.tipoSilla === 'taburete' ? 0.46 : 0.82)),
     ],
     uso: p => {
-      const r = [];
-      const s = sitios(p);
-      if (s.some(a => a[1] > p.d / 2))
-        r.push({ x0: -p.w / 2, x1: p.w / 2, z0: p.d / 2, z1: p.d / 2 + 0.65, txt: 'apartar las sillas' });
-      if (s.some(a => a[1] < -p.d / 2))
-        r.push({ x0: -p.w / 2, x1: p.w / 2, z0: -p.d / 2 - 0.65, z1: -p.d / 2, txt: 'apartar las sillas' });
-      return r;
+      const s = sitios(p),
+        hay = l => s.some(([x, z]) => Math.abs(x) < p.w / 2 && z * l > p.d / 2 - 0.1 && z * l < p.d / 2 + 0.5);
+      return [1, -1].filter(hay).map(l => ({
+        x0: -p.w / 2,
+        x1: p.w / 2,
+        z0: l > 0 ? p.d / 2 : -p.d / 2 - 0.65,
+        z1: l > 0 ? p.d / 2 + 0.65 : -p.d / 2,
+        txt: 'apartar las sillas',
+      }));
     },
     hacer(p, g) {
       const { w, h, d } = p,
@@ -1061,7 +1117,7 @@ export const TIPOS = {
       }
       const [mA, mT] = mSilla(p);
       for (const [x, z, r] of sitios(p))
-        g.con(mul(T(x, 0, z), RY(r + g.entre(-0.06, 0.06))), () =>
+        g.con(mul(T(x, 0, z), RY(r + (p.sil ? 0 : g.entre(-0.06, 0.06)))), () =>
           silla(g, p.tipoSilla, mA, mT, Math.min(0.46, h * 0.62)),
         );
     },
@@ -1105,6 +1161,7 @@ export const TIPOS = {
       tablero: 'robleclaro',
       color: 'blanco',
       silla: true,
+      sil: '',
       pantalla: true,
     },
     campos: [
@@ -1133,8 +1190,14 @@ export const TIPOS = {
       ...(p.pantalla
         ? [{ x0: -0.31, x1: 0.31, z0: -p.d / 2 + 0.05, z1: -p.d / 2 + 0.25, y0: p.h, y1: p.h + 0.5 }]
         : []),
-      ...(p.silla ? [{ x0: -0.3, x1: 0.3, z0: p.d / 2 - 0.1, z1: p.d / 2 + 0.38, y0: 0, y1: 1, silla: 1 }] : []),
+      ...sitioEscritorio(p).map((q, n) => pieza(q, n, 0.56, 0.5, 1)),
     ],
+    sillas: sitioEscritorio,
+    conSillas: (p, l) => ({ ...p, silla: !!l.length, sil: aSil(l) }),
+    estiloSilla: () => 'oficina',
+    alCambiar: (p, k) => {
+      if (k === 'silla') p.sil = '';
+    },
     uso: p => [delante(p, 0.75, 'sentarse al escritorio')],
     hacer(p, g) {
       const { w, h, d } = p,
@@ -1201,10 +1264,8 @@ export const TIPOS = {
         g.caja(-0.21, 0.21, h, h + 0.014, z + 0.2, z + 0.32, liso('#d9d9d6', 0.3), 0.005);
         g.caja(0.27, 0.33, h, h + 0.026, z + 0.21, z + 0.31, liso('#d9d9d6', 0.3), 0.014, 2);
       }
-      if (p.silla)
-        g.con(mul(T(iz && !de ? 0.12 : de && !iz ? -0.12 : 0, 0, d / 2 + 0.12), RY(Math.PI - 0.22)), () =>
-          silla(g, 'oficina', NEGRO, tela('antracita'), 0.46),
-        );
+      for (const [x, z, r] of sitioEscritorio(p))
+        g.con(mul(T(x, 0, z), RY(r)), () => silla(g, 'oficina', NEGRO, tela('antracita'), 0.46));
     },
   },
 
@@ -1226,7 +1287,7 @@ export const TIPOS = {
     },
     campos: [
       med('w', 'Ancho', 0.25, 4),
-      med('h', 'Alto', 0.15, 2.9),
+      med('h', 'Alto', 0.15, TECHO),
       med('d', 'Fondo', 0.15, 0.6),
       num('col', 'Columnas', 1, 10),
       num('fil', 'Filas', 1, 9),
@@ -2041,6 +2102,100 @@ export const TIPOS = {
     },
   },
 
+  // ------------------------------------------------------------------ ZAPATERO
+  zapatero: {
+    nombre: 'Zapatero',
+    pared: 1,
+    def: {
+      tipo: 'abatible',
+      w: 0.8,
+      h: 1.2,
+      d: 0.24,
+      filas: 3,
+      y: 0,
+      apoyo: 'zocalo',
+      color: 'blanco',
+      tablero: 'roble',
+      cojin: 'antracita',
+      tirador: 'pomo',
+      abierto: false,
+    },
+    campos: [
+      ops('tipo', 'Tipo', [
+        ['abatible', 'Con trampones'],
+        ['baldas', 'Baldas a la vista'],
+        ['banco', 'Banco con baldas'],
+      ]),
+      med('w', 'Ancho', 0.4, 2.4),
+      med('h', 'Alto', 0.35, TECHO),
+      med('d', 'Fondo', 0.17, 0.45),
+      num('filas', 'Alturas', 1, 8),
+      ops('apoyo', 'Apoyo', [['zocalo', 'Zócalo'], ['patas', 'Patas'], ['colgado', 'Colgado']], p => p.tipo !== 'banco'), // prettier-ignore
+      { ...med('y', 'Altura desde el suelo', 0.05, 1.5), si: p => p.apoyo === 'colgado' && p.tipo !== 'banco' },
+      ops('tirador', 'Tirador', TIR, p => p.tipo === 'abatible'),
+      aca('color', 'Color'),
+      aca('tablero', 'Color de la tapa'),
+      tel('cojin', 'Cojín', p => p.tipo === 'banco'),
+      sino('abierto', 'Abierto', p => p.tipo === 'abatible'),
+    ],
+    alCambiar: (p, k) => {
+      if (k === 'tipo')
+        Object.assign(p, { abatible: { w: 0.8, h: 1.2, d: 0.24, filas: 3 }, baldas: { w: 0.8, h: 1, d: 0.32, filas: 4 }, banco: { w: 1, h: 0.5, d: 0.36, filas: 2 } }[p.tipo]); // prettier-ignore
+      if (k === 'tipo' || k === 'apoyo') p.y = p.apoyo === 'colgado' && p.tipo !== 'banco' ? 0.2 : 0;
+    },
+    dato: p => `Caben unos ${pares(p)} pares`,
+    uso: p => [delante(p, p.tipo === 'abatible' ? 0.5 : 0.45, p.tipo === 'banco' ? 'sentarse a calzarse' : 'abrir el zapatero')], // prettier-ignore
+    hacer(p, g, ab) {
+      const { w, h, d, filas: n } = p,
+        m = acab(p.color, 1),
+        mH = { ...m, a: 0 },
+        ta = acab(p.tablero, 0),
+        x = w / 2,
+        z = d / 2,
+        e = 0.018,
+        banco = p.tipo === 'banco',
+        patas = !banco && p.apoyo === 'patas',
+        b0 = patas ? 0.12 : !banco && p.apoyo === 'colgado' ? 0 : 0.05, // dónde empieza el cuerpo
+        t1 = h - (banco ? 0.065 : 0.022),
+        hu = (t1 - b0 - e) / n;
+      if (patas) patas4(g, -x, x, -z, z, b0, metal('negro'), 0.012, 0.04, 0.008, 0.008);
+      else if (b0) g.caja(-x + 0.01, x - 0.01, 0, b0, -z + 0.01, z - 0.03, osc(m, 0.7), 0);
+      for (const s of [-1, 1]) g.caja(s * x, s * (x - e), b0, t1, -z, z - (banco ? 0 : 0.002), m, 0.002);
+      g.caja(-x + e, x - e, b0, b0 + e, -z, z - 0.004, mH, 0.001);
+      g.caja(-x + e, x - e, b0, t1, -z, -z + 0.008, m, 0);
+      if (banco) {
+        g.caja(-x, x, t1, t1 + 0.02, -z, z, ta, 0.003);
+        g.caja(-x + 0.004, x - 0.004, t1 + 0.018, h, -z + 0.004, z - 0.004, tela(p.cojin), 0.022, 3);
+      } else g.caja(-x - 0.004, x + 0.004, t1, h, -z, z + 0.004, ta, 0.003);
+      if (p.tipo !== 'abatible') {
+        for (let i = 0; i < n; i++) {
+          const y = b0 + e + i * hu;
+          if (i) g.caja(-x + e, x - e, y - e, y, -z + 0.008, z - 0.006, mH, 0.001);
+          zapatos(g, -x + e + 0.03, x - e - 0.03, y, hu - e, -z + 0.02, z - 0.02);
+        }
+        return;
+      }
+      // trampones: cada hoja gira por abajo y lleva el fondo con ella
+      const col = w > 1.15 ? 2 : 1,
+        wc = (w - 2 * e) / col;
+      for (let c = 1; c < col; c++)
+        g.caja(-x + e + c * wc - e / 2, -x + e + c * wc + e / 2, b0, t1, -z, z - 0.02, m, 0);
+      for (let i = 0; i < n; i++)
+        for (let c = 0; c < col; c++) {
+          const x0 = -x + e + c * wc - (c ? 0 : e - 0.002),
+            x1 = -x + e + (c + 1) * wc + (c < col - 1 ? 0 : e - 0.002),
+            y = b0 + 0.004 + i * hu;
+          g.con(mul(T(0, y, z - 0.018), RX(ab * 0.62)), () => {
+            frente(g, x0, x1, 0, hu + (i === n - 1 ? e - 0.006 : 0), 0, 'liso', mH, 0.018);
+            tirador(g, p.tirador, (x0 + x1) / 2, hu - 0.05, 0.018, false, 0.16);
+            if (!ab) return;
+            g.caja(x0 + 0.03, x1 - 0.03, 0.01, 0.018, -Math.min(d - 0.05, 0.16), 0, mH, 0);
+            zapatos(g, x0 + 0.05, x1 - 0.05, 0.018, hu * 0.7, -Math.min(d - 0.05, 0.16), -0.012);
+          });
+        }
+    },
+  },
+
   // ------------------------------------------------------------------ CAJA LIBRE
   otro: {
     nombre: 'Otro mueble',
@@ -2048,7 +2203,7 @@ export const TIPOS = {
     campos: [
       { k: 'nombre', t: 'txt', l: 'Nombre' },
       med('w', 'Ancho', 0.05, 5),
-      med('h', 'Alto', 0.02, 2.9),
+      med('h', 'Alto', 0.02, TECHO),
       med('d', 'Fondo', 0.05, 4),
       med('y', 'Altura desde el suelo', 0, 2.6),
       aca('color', 'Color'),
@@ -2059,15 +2214,39 @@ export const TIPOS = {
 function med2(k, l, min, max, si) {
   return { ...med(k, l, min, max), si };
 }
+// cuántos pares entran, a ojo: uno cada 22 cm de ancho en cada altura, y dos si un trampón tiene fondo para ello
+const pares = p =>
+  Math.max(1, Math.floor((p.w - 0.06) / 0.22)) * (p.tipo === 'abatible' && p.d >= 0.28 ? 2 : 1) * p.filas;
+const ZAPATOS = ['#e9e6df', '#2a2b2e', '#6b4630', '#8c8f93', '#2f4b5e', '#b0593f', '#d8cdbd', '#3e4a3c'];
+// una fila de pares, con las puntas hacia fuera
+function zapatos(g, x0, x1, y, alto, z0, z1) {
+  if (alto < 0.07) return;
+  const L = Math.min(0.27, z1 - z0),
+    n = Math.max(1, Math.floor((x1 - x0) / 0.21)),
+    paso = (x1 - x0) / n;
+  for (let i = 0; i < n; i++) {
+    if (g.azar() < 0.12) continue;
+    const c = liso(g.uno(ZAPATOS), 0.25),
+      suela = liso(g.uno(['#efece6', '#1f2022', '#c9b79c']), 0.1),
+      xc = x0 + paso * (i + 0.5),
+      a = Math.min(alto - 0.02, g.entre(0.075, 0.11));
+    for (const s of [-1, 1])
+      g.con(mul(T(xc + s * 0.048, y, z1 - L), RY(g.entre(-0.05, 0.05))), () => {
+        g.caja(-0.041, 0.041, 0, 0.018, 0, L, suela, 0.016, 2);
+        g.caja(-0.038, 0.038, 0.014, a, 0.006, L * 0.5, c, 0.022, 2);
+        g.caja(-0.038, 0.038, 0.014, a * 0.62, L * 0.4, L - 0.006, c, 0.024, 3);
+      });
+  }
+}
 function brazo(p) {
   return p.brazos === 'anchos' ? 0.2 : p.brazos === 'finos' ? 0.09 : 0;
 }
 
-Object.assign(TIPOS, separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, TECHO: PLANO.alto }));
+Object.assign(TIPOS, separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, TECHO }));
 
 // el catálogo, por apartados. El orden es también el de los dibujos de catalogo.webp
 export const GRUPOS = [
-  ['Muebles', ['armario', 'cama', 'sofa', 'mesa', 'silla', 'escritorio', 'estanteria', 'comoda', 'tv', 'mesita', 'alfombra', 'lampara', 'planta', 'otro']], // prettier-ignore
+  ['Muebles', ['armario', 'cama', 'sofa', 'mesa', 'silla', 'escritorio', 'estanteria', 'comoda', 'zapatero', 'tv', 'mesita', 'alfombra', 'lampara', 'planta', 'otro']], // prettier-ignore
   ['Para separar espacios', ['celosia', 'biombo', 'cortina', 'cristalera', 'tabique']],
 ];
 export const ORDEN = GRUPOS.flatMap(([, l]) => l);
@@ -2076,9 +2255,17 @@ export const ORDEN = GRUPOS.flatMap(([, l]) => l);
 export function completar(tipo, p = {}) {
   const t = TIPOS[tipo],
     q = { h: 0.5, w: 0.5, d: 0.5, y: 0, ...t.def, ...p };
+  // hasta el techo y ni un centímetro más
+  q.h = Math.min(q.h, TECHO);
+  q.y = Math.max(0, Math.min(q.y, TECHO - q.h));
   if (t.medidas) Object.assign(q, t.medidas(q));
   return q;
 }
+// entre qué valores se puede mover una medida: lo que admite el mueble y, a lo alto, lo que deja el techo
+export const rango = (c, p) => [
+  c.min,
+  c.k === 'h' ? Math.min(c.max, TECHO - (p.y || 0)) : c.k === 'y' ? Math.min(c.max, TECHO - p.h) : c.max,
+];
 export function partes(tipo, p) {
   return (TIPOS[tipo].partes || bloque)(p).map(r => ({ ...r, y0: r.y0 + (p.y || 0), y1: r.y1 + (p.y || 0) }));
 }

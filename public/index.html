@@ -173,19 +173,19 @@
         grid-area: h;
         display: flex;
         align-items: center;
-        gap: 4px;
-        padding: 0 8px 0 6px;
+        gap: 3px;
+        padding: 0 8px 0 4px;
       }
       #bDis {
         display: flex;
         align-items: center;
         gap: 4px;
         height: 44px;
-        padding: 0 10px;
+        padding: 0 6px 0 10px;
         border-radius: 9px;
+        min-width: 0;
         font-size: 18px;
         font-weight: 700;
-        margin-right: auto;
       }
       #bDis span {
         overflow: hidden;
@@ -195,6 +195,7 @@
       #bDis svg {
         width: 18px;
         height: 18px;
+        flex: none;
       }
       header .btn {
         min-height: 40px;
@@ -405,6 +406,44 @@
         min-height: 54px;
         font-size: 18px;
       }
+      .seg {
+        display: flex;
+        flex: none;
+        padding: 3px;
+        border-radius: 11px;
+        background: var(--cam);
+      }
+      .seg button {
+        padding: 0 12px;
+        border-radius: 8px;
+        font-weight: 600;
+        color: var(--sua);
+      }
+      .seg [aria-selected='true'] {
+        background: var(--bg);
+        color: var(--ink);
+        box-shadow: 0 1px 3px #0003;
+      }
+      header .seg {
+        height: 40px;
+        margin-right: auto;
+      }
+      header .seg button {
+        padding: 0 9px;
+      }
+      header .ic {
+        width: 40px;
+      }
+      #bShare {
+        width: 44px;
+        padding: 0;
+      }
+      #bShare span {
+        display: none;
+      }
+      #app[data-ver] :is(#bAdd, #deshacer, #rehacer) {
+        display: none;
+      }
       #pie p {
         color: var(--sua);
         font-size: 15px;
@@ -508,8 +547,11 @@
       #app[data-editar] #campos {
         display: block;
       }
-      #app[data-editar] :is(#modos, #aviso, #pista, #fotos) {
+      #app[data-editar] :is(#modos, #aviso, #fotos) {
         display: none;
+      }
+      #app[data-editar] #pista {
+        top: 10px;
       }
       .cats {
         display: grid;
@@ -979,6 +1021,25 @@
         .solopc {
           display: block;
         }
+        #bShare {
+          width: auto;
+          padding: 0 16px;
+        }
+        #bShare svg {
+          display: none;
+        }
+        #bShare span {
+          display: inline;
+        }
+        header .seg {
+          margin-left: 6px;
+        }
+        #app[data-ver] {
+          grid-template: 'h' 58px 'e' minmax(0, 1fr) / minmax(0, 1fr);
+        }
+        #app[data-ver] :is(#cat, #ficha) {
+          display: none !important;
+        }
         .cab {
           padding-top: 12px;
         }
@@ -1060,14 +1121,21 @@
         <button id="bDis" aria-haspopup="dialog" title="Mis diseños">
           <span id="nomDis">Mi diseño</span><svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
         </button>
+        <div class="seg quehacer" role="tablist" aria-label="Qué quieres hacer">
+          <button role="tab" data-v="0" aria-selected="true">Editar</button
+          ><button role="tab" data-v="1" aria-selected="false">Ver</button>
+        </div>
         <button class="ic" id="deshacer" aria-label="Deshacer" title="Deshacer" disabled>
           <svg class="i" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
         </button>
-        <button class="ic" id="rehacer" aria-label="Rehacer" title="Rehacer" hidden>
+        <button class="ic" id="rehacer" aria-label="Rehacer" title="Rehacer" disabled>
           <svg class="i" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a6 6 0 0 0 0 12h3" /></svg>
         </button>
         <button class="btn solopc" id="bCmp" hidden>Comparar</button>
-        <button class="btn" id="bShare">Compartir</button>
+        <button class="btn" id="bShare" aria-label="Compartir">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 15V3.500M8 7l4-4 4 4M7 11H5v10h14V11h-2" /></svg
+          ><span>Compartir</span>
+        </button>
       </header>
 
       <main id="escena">
@@ -1125,6 +1193,14 @@
           <button data-a="abrir">
             <svg class="i" viewBox="0 0 24 24"><path d="M5 21V4h9v17M3 21h18M14 6l5 2v11l-5 2M11 12.5h.01" /></svg
             ><span>Abrir</span>
+          </button>
+          <button data-a="recolocar">
+            <svg class="i" viewBox="0 0 24 24">
+              <path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.800 12 21 12 21zM12 12h.01" /></svg
+            >A su sitio
+          </button>
+          <button data-a="entera">
+            <svg class="i" viewBox="0 0 24 24"><path d="M3 9h18M6 9v11M18 9v11M4 9l1-4h14l1 4" /></svg><span></span>
           </button>
           <button data-a="editar" id="bEditar">
             <svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" /></svg

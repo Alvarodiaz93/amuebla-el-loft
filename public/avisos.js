@@ -1,38 +1,7 @@
 // Comprobaciones de espacio: choques, puertas y cajones que no abren, ventanas tapadas y pasos estrechos.
 import { LOFT, corta } from './piso.js';
 import { TIPOS, partes, usos } from './muebles.js';
-
-const rad = g => (-g * Math.PI) / 180;
-export const aMundo = (it, x, z) => {
-  const t = rad(it.giro),
-    c = Math.cos(t),
-    s = Math.sin(t);
-  return [it.x + x * c + z * s, it.z - x * s + z * c];
-};
-export const aLocal = (it, X, Z) => {
-  const t = rad(it.giro),
-    c = Math.cos(t),
-    s = Math.sin(t),
-    a = X - it.x,
-    b = Z - it.z;
-  return [a * c - b * s, a * s + b * c];
-};
-export const poli = (it, r) =>
-  [
-    [r.x0, r.z0],
-    [r.x1, r.z0],
-    [r.x1, r.z1],
-    [r.x0, r.z1],
-  ].map(([x, z]) => aMundo(it, x, z));
-// caja que envuelve un mueble ya girado (sin contar sillas)
-export function envuelve(it, conSillas) {
-  let a = [9e9, 9e9, -9e9, -9e9];
-  for (const r of partes(it.tipo, it.p))
-    if (conSillas || !r.silla)
-      for (const [x, z] of poli(it, r))
-        a = [Math.min(a[0], x), Math.min(a[1], z), Math.max(a[2], x), Math.max(a[3], z)];
-  return a;
-}
+import { aMundo, poli, envuelve, acerca, cabe } from './sitio.js';
 
 // cuánto se solapan dos polígonos convexos (0 si no se tocan)
 function solape(A, B) {
@@ -77,6 +46,7 @@ const ART = {
   escritorio: 'el escritorio',
   estanteria: 'la estantería',
   comoda: 'la cómoda',
+  zapatero: 'el zapatero',
   tv: 'el mueble de la tele',
   mesita: 'la mesita',
   alfombra: 'la alfombra',
@@ -393,8 +363,7 @@ export function ajustar(it, x, z, otros, iman = true) {
     guias = [],
     W = LOFT.W,
     D = LOFT.D;
-  let a = envuelve(t);
-  const w = [a[0] - x, a[1] - z, a[2] - x, a[3] - z];
+  const a = envuelve(t);
   if (iman) {
     const mejor = { x: [0.13, null], z: [0.13, null] },
       prueba = (eje, valor, tope, fuerte) => {
@@ -440,28 +409,26 @@ export function ajustar(it, x, z, otros, iman = true) {
     if (mejor.x[1] !== null) x += mejor.x[1];
     if (mejor.z[1] !== null) z += mejor.z[1];
   }
-  const cx = [-w[0], W - w[2]],
-    cz = [-w[1], D - w[3]];
-  x = cx[0] > cx[1] ? W / 2 : Math.max(cx[0], Math.min(cx[1], x));
-  z = cz[0] > cz[1] ? D / 2 : Math.max(cz[0], Math.min(cz[1], z));
-  // paredes oblicuas: se arrima a ellas y no las atraviesa
-  for (const w of LOFT.paredes)
-    if (w.oblicua) {
-      const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]),
-        t = ((x - w.a[0]) * (w.b[0] - w.a[0]) + (z - w.a[1]) * (w.b[1] - w.a[1])) / L;
-      if (t < 0 || t > L) continue;
-      const d = Math.min(
-        ...partes(it.tipo, it.p)
-          .filter(r => !r.silla)
-          .flatMap(r => poli({ ...it, x, z }, r))
-          .map(q => (q[0] - w.a[0]) * w.n[0] + (q[1] - w.a[1]) * w.n[1]),
-      );
-      if (d < 0 || (iman && d < 0.13)) {
-        x -= w.n[0] * d;
-        z -= w.n[1] * d;
+  // paredes oblicuas: también atraen
+  if (iman)
+    for (const w of LOFT.paredes)
+      if (w.oblicua) {
+        const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]),
+          t = ((x - w.a[0]) * (w.b[0] - w.a[0]) + (z - w.a[1]) * (w.b[1] - w.a[1])) / L;
+        if (t < 0 || t > L) continue;
+        const d = Math.min(
+          ...partes(it.tipo, it.p)
+            .filter(r => !r.silla)
+            .flatMap(r => poli({ ...it, x, z }, r))
+            .map(q => (q[0] - w.a[0]) * w.n[0] + (q[1] - w.a[1]) * w.n[1]),
+        );
+        if (d > 0 && d < 0.13) {
+          x -= w.n[0] * d;
+          z -= w.n[1] * d;
+        }
       }
-    }
-  return { x: Math.round(x * 1000) / 1000, z: Math.round(z * 1000) / 1000 };
+  const q = acerca(it, x, z);
+  return q ? { x: q[0], z: q[1] } : { x: it.x, z: it.z };
 }
 // las dos caras de un tabique puesto por el usuario, como si fueran paredes del piso
 const carasDe = o =>
@@ -527,9 +494,8 @@ export function hueco(it, otros, ve) {
     cand = [],
     def = TIPOS[it.tipo];
   const punt = (c, extra) => {
-    const [w0, z0, w1, z1] = envuelve(c, true);
-    if (w0 < -0.01 || z0 < -0.01 || w1 > LOFT.W + 0.01 || z1 > LOFT.D + 0.01) return;
-    cand.push([extra + 3 * (1 - ve(c)), { ...c, x: +c.x.toFixed(3), z: +c.z.toFixed(3) }]);
+    c = { ...c, x: +c.x.toFixed(3), z: +c.z.toFixed(3) };
+    if (cabe(c)) cand.push([extra + 3 * (1 - ve(c)), c]);
   };
   if (def.pared && !(it.p.y > 0))
     for (const p of LOFT.paredes) {
@@ -569,7 +535,7 @@ export function hueco(it, otros, ve) {
     const [ux, uz] = aMundo({ x: 0, z: 0, giro: s.giro }, lejos ? 1 : 0, lejos ? 0 : 1),
       l = (lejos ? it.p.w : it.p.d) / 2,
       c = { ...it, x: +(s.x + ux * l).toFixed(3), z: +(s.z + uz * l).toFixed(3), giro: s.giro };
-    cand.push([-9 + i + 10 * (1 - ve(c)), c]);
+    if (cabe(c)) cand.push([-9 + i + 10 * (1 - ve(c)), c]);
   });
   cand.sort((a, b) => a[0] - b[0]);
   let mejor = null;
@@ -578,5 +544,7 @@ export function hueco(it, otros, ve) {
     if (!s) return c;
     if (!mejor || s + e < mejor[0]) mejor = [s + e, c];
   }
-  return mejor ? mejor[1] : { ...it, x: LOFT.centro[0], z: LOFT.centro[1], giro: 0 };
+  if (mejor) return mejor[1];
+  const [x, z] = acerca(it, ...LOFT.centro) || LOFT.centro;
+  return { ...it, x, z };
 }

@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 
 RAIZ, W, H, COLS = pathlib.Path(__file__).resolve().parent.parent, 264, 198, 4
 # cómo se enseña cada separador; el resto sale con sus valores por defecto
-MUESTRA = dict(cortina=dict(w=1.7, h=2.2, altura='medida'), biombo=dict(w=1.6), celosia=dict(w=1.7, h=2.1, altura='medida'), cristalera=dict(w=1.9, h=2.1, altura='medida', paso='corredera', hx=.55, abierto=True), tabique=dict(w=2.1, h=2.4, altura='medida', paso='hueco', hx=.75))
+MUESTRA = dict(zapatero=dict(abierto=True), cortina=dict(w=1.7, h=2.2, altura='medida'), biombo=dict(w=1.6), celosia=dict(w=1.7, h=2.1, altura='medida'), cristalera=dict(w=1.9, h=2.1, altura='medida', paso='corredera', hx=.55, abierto=True), tabique=dict(w=2.1, h=2.4, altura='medida', paso='hueco', hx=.75))
 
 
 class Callado(http.server.SimpleHTTPRequestHandler):

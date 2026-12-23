@@ -17,7 +17,8 @@ fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const trae = f => import(pathToFileURL(path.join(pub, f))),
   { LOFT } = await trae('piso.js'),
-  { comprobar, ajustar, paredCerca, entreParedes, hueco, envuelve } = await trae('avisos.js'),
+  { comprobar, ajustar, paredCerca, entreParedes, hueco } = await trae('avisos.js'),
+  { envuelve } = await trae('sitio.js'),
   { GRUPOS, ORDEN, TIPOS, completar, partes, geometria } = await trae('muebles.js'),
   { calado } = await trae('separadores.js');
 let n = 0;
