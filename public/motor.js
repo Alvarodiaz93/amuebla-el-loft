@@ -6,7 +6,7 @@
 // tapan los muebles que quedan detrás.
 import * as THREE from './three.module.min.js';
 import { LOFT, geometriaFija, superficies, caras, seVen, corta } from './piso.js';
-import { geometria } from './muebles.js';
+import { TIPOS, geometria } from './muebles.js';
 
 const COMUN = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DShadow;
@@ -90,6 +90,7 @@ vec3 material(float k, vec3 c, vec3 q, vec3 pm, vec3 n, float eje, float s){
   if(k<9.5&&k>8.5) return c*(.86+.3*fbm(q.xz*7.+q.y*5.));
   if(k<10.5&&k>9.5) return n.y>.5?parquet(pm.xz,c):c*.6;
   if(k<11.5&&k>10.5) return abs(n.y)>.5?c*.7:ladrillo(vec2(q.x+q.z,q.y),c);
+  if(k<16.5&&k>14.5) return c*(.93+.14*fbm(vec2(q.x*30.,q.y*1.3)+s*7.));
   if(k<13.5&&k>12.5){ vec2 u=abs(n.y)>.5?pm.xz:abs(n.x)>.5?pm.zy:pm.xy; return c*(.72+.42*fbm(u*3.)+.14*fbm(u*37.)); }
   return c;
 }
@@ -115,16 +116,20 @@ const FRAG =
   COMUN +
   /* glsl */ `
 in vec3 vP; in vec3 vN; in vec3 vQ; in vec3 vC; flat in vec4 vM; out vec4 oC;
-uniform vec3 uOjo; uniform vec4 uOrto; uniform vec3 uExpo; uniform vec3 uPlano; uniform float uAlfa; uniform float uRelleno;
+uniform vec3 uOjo; uniform vec4 uOrto; uniform vec3 uExpo; uniform vec3 uPlano; uniform float uAlfa; uniform float uRelleno; uniform float uPaso; uniform float uVelo;
+// grano que cambia en cada pasada: al acumularlas, lo que descarta parte de los píxeles se ve translúcido
+float grano(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uPaso*.61803399); }
 void main(){
   vec3 v=uOrto.w>.5?uOrto.xyz:normalize(uOjo-vP), n=normalize(vN); float k=vM.x, br=vM.y;
-  if(k>13.5){ oC=vec4(uPlano,uAlfa); return; }
-  if(k>6.5&&k<7.5&&dot(n,v)<0.) n=-n;
+  if(uVelo>.5&&grano()>mix(1.,.2,smoothstep(.7,1.5,vP.y))) discard; // en la maqueta, lo que separa espacios se desvanece hacia arriba
+  if(k>13.5&&k<14.5){ oC=vec4(uPlano,uAlfa); return; }
+  if(k>16.5){ if(uPaso<.5||grano()>.16) discard; } else if(k>15.5&&grano()>.62) discard; // vidrio y visillo
+  bool tela2=k>14.5&&k<16.5; if((tela2||k>6.5&&k<7.5)&&dot(n,v)<0.) n=-n; // hojas y cortinas: dos caras
   vec3 c=material(k,vC,vQ,vP,n,vM.z,vM.w), E,E0,S, L;
   luz(vP,n,v,(k>.5&&k<1.5)?br:br,E,E0,S);
-  E=iluminar(vP,n,E,E0); if(uRelleno>0.) E=mix(E,vec3(dot(E,vec3(.33))),.62)+uRelleno; if(vP.y<.03&&n.y>.8) E*=pie(vP,k>9.5);
+  E=iluminar(vP,n,E,E0); if(tela2) E=E*.82+ambiente(vP,-n)*(k>15.5?.42:.16); if(uRelleno>0.) E=mix(E,vec3(dot(E,vec3(.33))),.62)+uRelleno; if(vP.y<.03&&n.y>.8) E*=pie(vP,k>9.5);
   L=c*E;
-  if(k>5.5&&k<6.5) L=vC*(E*.55+dot(E0,vec3(.33))*.35+uCara[5]*.28);
+  if(k>16.5) L=entorno(vP,reflect(-v,n))+S; else if(k>5.5&&k<6.5) L=vC*(E*.55+dot(E0,vec3(.33))*.35+uCara[5]*.28);
   else if(k>3.5&&k<4.5) L=entorno(vP,reflect(-v,n))*.86+c*E*.05;
   else { float fr=.04+.96*pow(1.-max(dot(n,v),0.),5.);
     if(k>4.5) { if(k<5.5) L=c*E+entorno(vP,reflect(-v,n))*(fr*.8+.012); else L+=S*.5; }
@@ -388,6 +393,7 @@ export class Motor {
       uCielo: { value: new THREE.Vector3(...CIELO) },
       uDirecta: { value: 0 },
       uRelleno: { value: 0 },
+      uPaso: { value: 0 },
       uVP: { value: new THREE.Matrix4() },
       uJit: { value: new THREE.Vector2() },
       uOjo: { value: new THREE.Vector3() },
@@ -404,11 +410,18 @@ export class Motor {
         vertexShader: 'precision highp float;' + VERT,
         fragmentShader: frag,
         defines: def,
-        uniforms: { ...this.U, uPlano: { value: new THREE.Color(0.09, 0.1, 0.11) }, uAlfa: { value: 1 }, ...u },
+        uniforms: {
+          ...this.U,
+          uPlano: { value: new THREE.Color(0.09, 0.1, 0.11) },
+          uAlfa: { value: 1 },
+          uVelo: { value: 0 },
+          ...u,
+        },
         side: THREE.DoubleSide,
         ...extra,
       });
     this.mMueble = mat(FRAG);
+    this.mSepara = mat(FRAG);
     this.mFijo = mat(FRAG, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 });
     this.mFoto = mat(FRAG_FOTO, { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
     this.mSuelta = mat(FRAG_SUELTA, { transparent: true, depthWrite: false });
@@ -428,8 +441,10 @@ export class Motor {
         uTan: this.U.uTan,
       },
       vertexShader:
-        'precision highp float; in vec3 position; uniform mat4 modelMatrix; uniform vec3 uP,uN; uniform vec2 uZ; uniform float uTan; void main(){ vec3 q=(modelMatrix*vec4(position,1.)).xyz-uP, U=abs(uN.y)>.9?vec3(0.,0.,1.):vec3(0.,1.,0.), R=normalize(cross(U,uN)), B=cross(uN,R); float z=dot(q,uN); gl_Position=vec4(dot(q,R)/uTan,dot(q,B)/uTan,uZ.x*z+uZ.y,z); }',
-      fragmentShader: 'precision mediump float; out vec4 o; void main(){ o=vec4(1.); }',
+        'precision highp float; in vec3 position; in vec4 aMat; flat out float k; uniform mat4 modelMatrix; uniform vec3 uP,uN; uniform vec2 uZ; uniform float uTan; void main(){ k=aMat.x; vec3 q=(modelMatrix*vec4(position,1.)).xyz-uP, U=abs(uN.y)>.9?vec3(0.,0.,1.):vec3(0.,1.,0.), R=normalize(cross(U,uN)), B=cross(uN,R); float z=dot(q,uN); gl_Position=vec4(dot(q,R)/uTan,dot(q,B)/uTan,uZ.x*z+uZ.y,z); }',
+      // el vidrio no da sombra y el visillo, la mitad
+      fragmentShader:
+        'precision highp float; flat in float k; out vec4 o; void main(){ if(k>16.5||(k>15.5&&mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)<.5)) discard; o=vec4(1.); }',
     });
     // huella de contacto con el suelo: qué hay justo encima de cada punto
     this.mPie = new THREE.RawShaderMaterial({
@@ -640,13 +655,13 @@ export class Motor {
   }
 
   // ---------- muebles ----------
-  poner(id, datos) {
+  poner(id, datos, separa) {
     let i = this.items.get(id);
     if (i) {
       i.geometry.dispose();
       i.geometry = this._geo(datos);
     } else {
-      i = this._malla(this._geo(datos), this.mMueble);
+      i = this._malla(this._geo(datos), separa ? this.mSepara : this.mMueble);
       this.items.set(id, i);
       this.escM.add(i);
     }
@@ -751,9 +766,10 @@ export class Motor {
     this.pant.material = m;
   }
   // vista: { modo, VP, ojo, orto, enc: [escala x, y, desplazamiento x, y] y caja visible de la foto, foto }
-  _dibujar(rt, v, w, h, jit) {
+  _dibujar(rt, v, w, h, jit, paso = 0) {
     const r = this.r,
       U = this.U;
+    U.uPaso.value = paso;
     r.setRenderTarget(rt);
     if (rt) rt.viewport.set(0, 0, w, h);
     else r.setViewport(0, 0, w, h);
@@ -803,6 +819,7 @@ export class Motor {
           : o.maqueta && (!o.normal || o.normal.reduce((t, n, i) => t + n * (v.ojo[i] - o.punto[i]), 0) > 0);
       }
     }
+    this.mSepara.uniforms.uVelo.value = f || v.orto ? 0 : 1;
     r.render(this.escF, this.cam);
     r.render(this.escM, this.cam);
     if (!v.limpia) r.render(this.escC, this.cam);
@@ -848,7 +865,7 @@ export class Motor {
     this.s0 = false;
     this._preparar(this.n);
     const j = HALTON[(this.n - 1) % 16];
-    this._dibujar(this.rtA, v, w, h, [j[0] - 0.5, j[1] - 0.5]);
+    this._dibujar(this.rtA, v, w, h, [j[0] - 0.5, j[1] - 0.5], this.n);
     this._copia(this.rtA, this.rtB, 1 / this.n);
     if (this.n >= 3) this._copia(this.rtB, null, 1, w, h);
     this.n++;
@@ -876,7 +893,10 @@ export class Motor {
       esc.matrixAutoUpdate = false;
       esc.matrixWorldAutoUpdate = false;
       for (const m of muebles) {
-        const o = this._malla(this._geo(geometria(m.tipo, m.p, m.sem)), this.mMueble);
+        const o = this._malla(
+          this._geo(geometria(m.tipo, m.p, m.sem)),
+          TIPOS[m.tipo].separa ? this.mSepara : this.mMueble,
+        );
         o.matrixWorld.makeRotationY((-m.giro * Math.PI) / 180).setPosition(m.x, m.p.y || 0, m.z);
         esc.add(o);
         tmp.push(o);
@@ -894,7 +914,7 @@ export class Motor {
     for (let k = 1; k <= n; k++) {
       this._preparar(n === 1 ? 0 : k + 40);
       const j = HALTON[(k - 1) % 16];
-      this._dibujar(A, { ...v, limpia: true }, w, h, [j[0] - 0.5, j[1] - 0.5]);
+      this._dibujar(A, { ...v, limpia: true }, w, h, [j[0] - 0.5, j[1] - 0.5], k);
       this._copia(A, B, 1 / k);
     }
     this._copia(B, C, 1);
@@ -1011,7 +1031,7 @@ export class Motor {
     const A = new THREE.WebGLRenderTarget(w, h),
       px = new Uint8Array(w * h * 4),
       ac = new Float32Array(w * h * 4),
-      n = 4;
+      n = 16;
     for (let k = 1; k <= n; k++) {
       const l = L.lote(k);
       this._luces(l);
@@ -1019,7 +1039,8 @@ export class Motor {
       r.setRenderTarget(A);
       r.setClearColor(0, 0);
       r.clear();
-      const j = HALTON[k];
+      const j = HALTON[k % 16];
+      U.uPaso.value = k;
       U.uJit.value.set(((j[0] - 0.5) * 2) / w, ((j[1] - 0.5) * 2) / h);
       esc.remove(m);
       esc.add(this.sueloMin);

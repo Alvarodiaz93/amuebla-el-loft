@@ -53,6 +53,9 @@ export const K = {
   pintura: 12,
   hormigon: 13,
   plano: 14,
+  cortina: 15,
+  visillo: 16,
+  vidrio: 17,
 };
 
 export class Malla {

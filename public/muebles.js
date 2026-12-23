@@ -3,6 +3,8 @@
 // geometría (hacer), volúmenes para choques (partes) y espacio que necesita para usarse (uso).
 // Ejes locales: x ancho, y altura, z fondo. El frente mira a +z y el origen está en el suelo, en el centro.
 import { Malla, K, T, S, RX, RY, RZ, mul, lineal } from './malla.js';
+import { separadores } from './separadores.js';
+import { PLANO } from './piso/plano.js';
 
 // ---------- acabados ----------
 export const ACABADOS = {
@@ -2061,22 +2063,14 @@ function brazo(p) {
   return p.brazos === 'anchos' ? 0.2 : p.brazos === 'finos' ? 0.09 : 0;
 }
 
-export const ORDEN = [
-  'armario',
-  'cama',
-  'sofa',
-  'mesa',
-  'silla',
-  'escritorio',
-  'estanteria',
-  'comoda',
-  'tv',
-  'mesita',
-  'alfombra',
-  'lampara',
-  'planta',
-  'otro',
+Object.assign(TIPOS, separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, TECHO: PLANO.alto }));
+
+// el catálogo, por apartados. El orden es también el de los dibujos de catalogo.webp
+export const GRUPOS = [
+  ['Muebles', ['armario', 'cama', 'sofa', 'mesa', 'silla', 'escritorio', 'estanteria', 'comoda', 'tv', 'mesita', 'alfombra', 'lampara', 'planta', 'otro']], // prettier-ignore
+  ['Para separar espacios', ['cortina', 'biombo', 'celosia', 'cristalera', 'tabique']],
 ];
+export const ORDEN = GRUPOS.flatMap(([, l]) => l);
 
 // completa los parámetros de un mueble con sus valores por defecto y sus medidas derivadas
 export function completar(tipo, p = {}) {

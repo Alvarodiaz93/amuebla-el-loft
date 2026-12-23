@@ -9,14 +9,13 @@ import argparse, functools, http.server, os, pathlib, sys, threading, time
 from playwright.sync_api import sync_playwright
 
 RAIZ = pathlib.Path(__file__).resolve().parent.parent
-TIPOS = 'armario cama sofa mesa silla escritorio estanteria comoda tv mesita alfombra lampara planta otro'.split()
 BANDERAS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox']
 N = 'loft.D().muebles.length'
 # dónde está en pantalla el mueble elegido (o el último) y cómo está la vista
 CAJA = """() => { const m = loft.D().muebles.find(m => m.id === loft.E.sel) || loft.D().muebles.at(-1), q = loft.enPantalla(m, loft.vista()), r = document.querySelector('#lienzo').getBoundingClientRect();
   return { q: q && [q[0] + r.left, q[1] + r.top, q[2] + r.left, q[3] + r.top], x: m.x, z: m.z, g: m.giro, r: [r.left, r.top, r.right, r.bottom], cam: JSON.stringify([loft.Z, loft.ZF]) }; }"""
-# altura de la pantalla en la que, a la izquierda, no hay ningún mueble bajo el dedo
-LIBRE = """() => { const r = document.querySelector('#lienzo').getBoundingClientRect(); for (let y = r.height - 30; y > 80; y -= 20) if (!loft.tocado(40 - r.left, y, true)) return y + r.top; }"""
+# altura de la pantalla en la que, a la izquierda, no hay ningún mueble ni botón bajo el dedo
+LIBRE = """() => { const r = document.querySelector('#lienzo').getBoundingClientRect(); for (let y = r.height - 30; y > 80; y -= 20) if (!loft.tocado(40 - r.left, y, true) && document.elementFromPoint(40, y + r.top)?.tagName === 'CANVAS') return y + r.top; }"""
 bien, mal = 0, []
 
 
@@ -34,6 +33,12 @@ def abrir(b, url, w, h, dedo, contexto=None):
     p.goto(url); p.wait_for_function('window.loft', timeout=90000)
     p.evaluate('loft.motor.fotograma = () => false')  # aquí se prueba el manejo, no la imagen: sin dibujar va mucho más rápido
     return p
+
+
+def elige(p, toca, tipo):
+    """Toca un mueble del catálogo, cambiando antes de grupo si hace falta."""
+    if not p.locator(f'[data-nuevo={tipo}]').count(): toca('#grupos [aria-pressed=false]')
+    toca(f'[data-nuevo={tipo}]')
 
 
 def dedo(p, a, b, pasos=9, fin='touchEnd'):
@@ -60,17 +65,17 @@ def raton(p, a, b, pasos=9):
 
 def arrastres(b, url, w, h, tactil):
     """Cada tipo de mueble, en cada vista, recién añadido y sin elegir: tiene que moverse él y no la cámara."""
-    p = abrir(b, url, w, h, tactil); toca = p.tap if tactil else p.click; fallos, n = [], 0
+    p = abrir(b, url, w, h, tactil); toca = p.tap if tactil else p.click; fallos, n = [], 0; tipos = p.evaluate("import('./muebles.js').then(m => m.ORDEN)")
     for v in p.evaluate("[...document.querySelectorAll('#modos button:not([hidden])')].map(b => b.dataset.m)"):
         toca(f'[data-m="{v}"]')
-        for t in TIPOS:
+        for t in tipos:
             for suelto in (False, True):
                 p.evaluate("() => { loft.elegir(null); loft.D().muebles.length = 0; loft.motor.vaciar(); document.querySelector('#pista').innerHTML = ''; }")
                 if p.locator('#bAdd').is_visible(): toca('#bAdd')
-                toca(f'[data-nuevo={t}]'); time.sleep(.05)
+                elige(p, toca, t); time.sleep(.05)
                 if suelto: toca('#fX'); time.sleep(.05)
                 n += 1; A = p.evaluate(CAJA); q, r = A['q'], A['r']; vis = q and [max(q[0], r[0]), max(q[1], r[1] + 64), min(q[2], r[2]), min(q[3], r[3])]
-                if not vis or vis[2] - vis[0] < 8 or vis[3] - vis[1] < 8: fallos.append((v, t, 'aparece fuera de la vista')); continue
+                if not vis or any(vis[k + 2] - vis[k] < min(8, (q[k + 2] - q[k]) / 2) for k in (0, 1)): fallos.append((v, t, 'aparece fuera de la vista')); continue
                 a = ((vis[0] + vis[2]) / 2, (vis[1] + vis[3]) / 2); d = (70 if a[0] < (r[0] + r[2]) / 2 else -70, 55 if a[1] < (r[1] + r[3]) / 2 else -55)
                 (dedo if tactil else raton)(p, a, (a[0] + d[0], a[1] + d[1])); B = p.evaluate(CAJA); m = ((A['x'] - B['x']) ** 2 + (A['z'] - B['z']) ** 2) ** .5
                 if m < .2 or A['cam'] != B['cam']: fallos.append((v, t, 'sin elegir' if suelto else 'elegido', f'se mueve {m:.2f} m', 'y se mueve la cámara' if A['cam'] != B['cam'] else ''))
@@ -89,6 +94,8 @@ def movil(b, url):
     p.evaluate('loft.elegir(null)'); z0 = p.evaluate("({...loft.Z['3d']})"); y = p.evaluate(LIBRE); dedo(p, (40, y), (140, y)); z1 = p.evaluate("({...loft.Z['3d']})"); ver('un dedo gira la vista', abs(z0['az'] - z1['az']) > .3)
     pellizco(p, (150, 400), (240, 400), (100, 400), (290, 400)); z2 = p.evaluate("({...loft.Z['3d']})"); ver('dos dedos amplían', z2['k'] > z1['k'] * 1.5); p.tap('#todo'); ver('«Ver entero» vuelve al principio', abs(p.evaluate("loft.Z['3d'].k") - 1) < .01)
     p.evaluate('loft.elegir(loft.D().muebles[0].id)'); p.tap('#bEditar'); p.fill('#c-w', '180'); p.dispatch_event('#c-w', 'change'); ver('cambiar una medida', abs(p.evaluate('loft.D().muebles[0].p.w') - 1.8) < 1e-6); p.tap('#bEditar'); p.tap('#fX')
+    p.tap('#bAdd'); elige(p, p.tap, 'tabique'); p.tap('#bEditar'); antes = p.evaluate('loft.D().muebles.at(-1).p.w'); p.tap('#bEntre'); m = p.evaluate('loft.D().muebles.at(-1)'); ver('un tabique se ajusta de pared a pared', m['p']['w'] > .2 and m['p']['w'] != antes and not any('choca' in a['txt'] or 'pared' in a['txt'] for a in p.evaluate('loft.comprobar([loft.D().muebles.at(-1)]).avisos')), m)
+    p.tap('#campos [data-k=paso][data-v=corredera]'); p.tap('[data-a=abrir]'); time.sleep(.6); ver('y su puerta se abre', p.evaluate('loft.D().muebles.at(-1).p.abierto') is True); p.tap('#bEditar'); p.tap('#fX')
     p.tap('#bDis'); p.tap('#nVacio'); ver('nuevo diseño vacío', p.evaluate(N) == 0 and p.evaluate('loft.E.dis.length') == 2)
     p.tap('#bDis'); p.tap('[data-nom]'); p.keyboard.type('Prueba ñ "x"'); p.keyboard.press('Enter'); time.sleep(.2); ver('cambiar el nombre', p.evaluate('loft.D().nombre') == 'Prueba ñ "x"'); p.tap('[data-dup]'); ver('duplicar un diseño', p.evaluate('loft.E.dis.length') == 3)
     p.tap('#bDis'); p.tap('[data-bor]'); ver('borrar pide confirmar', p.evaluate('loft.E.dis.length') == 3); p.tap('[data-bor]'); ver('borrar', p.evaluate('loft.E.dis.length') == 2); p.tap('#dDis [data-x]')

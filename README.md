@@ -8,6 +8,7 @@ Funciona en el móvil y en el ordenador, sin cuenta y sin servidor.
 
 - **Colocar muebles** arrastrándolos con el dedo o con el ratón. Se pegan solos a las paredes y se orientan hacia la sala.
 - **Definir cada mueble**: medidas, puertas correderas o abatibles, cajones, colores, telas. No hay catálogo de tiendas, cada mueble se dibuja con las opciones elegidas.
+- **Separar espacios** con cortinas, biombos, celosías, cristaleras y tabiques, con hueco o con puerta corredera o abatible. Un botón los ajusta de pared a pared.
 - **Verlo de tres formas**: maqueta 3D que se gira, plano con distancias y fotos del piso con los muebles puestos, con su perspectiva, su luz y su sombra.
 - **Saber si cabe**: avisa de choques, puertas que no abren, ventanas tapadas y pasos estrechos.
 - **Guardar varios diseños y compararlos** desde el mismo punto de vista.
@@ -19,7 +20,8 @@ JavaScript sin framework ni paso de compilación, [three.js](https://threejs.org
 
 - **La luz.** Al cargar se calcula cómo rebota la luz de las ventanas en suelo, techo y paredes. Con eso se reparten entre 16 y 24 luces pequeñas, cada una con su mapa de sombras. Mientras se mueve algo se usa un solo lote; al parar se van acumulando lotes distintos y las sombras quedan suaves.
 - **Las fotos.** De unos pocos puntos marcados en cada foto (esquinas, ventanas) se calcula por mínimos cuadrados desde dónde se hizo y con qué focal. Los muebles se dibujan con esa misma cámara, la foto se oscurece donde quitan luz y lo que está delante los tapa.
-- **Los muebles.** Cada tipo genera su geometría a partir de sus medidas y opciones, y declara el espacio que necesita para abrirse o usarse.
+- **Los muebles.** Cada tipo genera su geometría a partir de sus medidas y opciones, y declara el espacio que necesita para abrirse o usarse. Las cortinas y las puertas cerradas no cortan el paso, un tabique sí.
+- **Las transparencias.** Visillos, vidrio y tabiques de la maqueta descartan en cada lote una parte distinta de sus píxeles. Al acumular los lotes el resultado es translúcido, sin ordenar nada por profundidad.
 - **Los enlaces.** Solo se guarda lo que cambia respecto a un mueble recién añadido, comprimido y en base64. Un diseño de doce muebles ocupa unos 700 caracteres.
 
 ```
@@ -28,10 +30,11 @@ public/                 lo que se publica
   piso.js               convierte esas medidas en paredes, obstáculos y maqueta
   motor.js              imagen: luz, sombras, fotos y cámaras
   muebles.js            tipos de mueble, opciones y geometría
+  separadores.js        cortina, biombo, celosía, cristalera y tabique
   avisos.js             choques, pasos, imán a las paredes
   disenos.js            limpieza de datos y enlaces
   app.js                pantalla, gestos y diálogos
-herramientas/           preparan las fotos y calculan sus cámaras
+herramientas/           preparan las fotos, calculan sus cámaras y dibujan el catálogo
 pruebas/                pruebas automáticas
 ```
 
@@ -49,6 +52,8 @@ npm start                                # la web en local
 npm test                                 # pruebas sin navegador
 python3 pruebas/navegador.py --rapido    # pruebas en Chrome: arrastres, gestos, guardar y compartir
 ```
+
+Al añadir o cambiar un tipo de mueble hay que volver a dibujar el catálogo con `python3 herramientas/catalogo.py`.
 
 Cada cambio en `main` se publica solo en Vercel. No hay nada que compilar: se sirve la carpeta `public/`.
 

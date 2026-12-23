@@ -1,5 +1,5 @@
 // Comprobaciones de espacio: choques, puertas y cajones que no abren, ventanas tapadas y pasos estrechos.
-import { LOFT } from './piso.js';
+import { LOFT, corta } from './piso.js';
 import { TIPOS, partes, usos } from './muebles.js';
 
 const rad = g => (-g * Math.PI) / 180;
@@ -82,6 +82,11 @@ const ART = {
   alfombra: 'la alfombra',
   lampara: 'la lámpara',
   planta: 'la planta',
+  biombo: 'el biombo',
+  cortina: 'la cortina',
+  celosia: 'la celosía',
+  tabique: 'el tabique',
+  cristalera: 'la cristalera',
 };
 export const nombreDe = it => ART[it.tipo] || (it.p.nombre || 'el mueble').toLowerCase();
 const May = s => s[0].toUpperCase() + s.slice(1);
@@ -104,14 +109,18 @@ export function comprobar(items, solo) {
   for (let i = 0; i < P.length; i++)
     for (let j = i + 1; j < P.length; j++) {
       if (P[i].plano || P[j].plano || (solo && P[i].it.id !== solo && P[j].it.id !== solo)) continue;
+      // dos tabiques se pueden encontrar en esquina o en T
+      const tope = TIPOS[P[i].it.tipo].muro && TIPOS[P[j].it.tipo].muro ? 0.25 : TOL;
       let m = 0,
-        silla = 0;
+        silla = 0,
+        blando = 0;
       for (const a of P[i].r)
         for (const b of P[j].r)
           if (cruza(a, b)) {
             const s = solape(a.p, b.p);
-            if (s > TOL) {
-              if (a.silla || b.silla) silla = Math.max(silla, s);
+            if (s > tope) {
+              if (a.blando || b.blando) blando = Math.max(blando, s);
+              else if (a.silla || b.silla) silla = Math.max(silla, s);
               else m = Math.max(m, s);
             }
           }
@@ -128,15 +137,17 @@ export function comprobar(items, solo) {
       else if (silla) {
         const s = P[i].r.some(r => r.silla) ? [P[i], P[j]] : [P[j], P[i]];
         add(1, `Las sillas de ${nombreDe(s[0].it)} chocan con ${nombreDe(s[1].it)}`, P[i].it.id, P[j].it.id);
-      }
+      } else if (blando > 0.1) add(1, `${May(A)} ${y} ${B} se cruzan`, P[i].it.id, P[j].it.id);
     }
   for (const q of P) {
     if (solo && q.it.id !== solo) continue;
     const A = nombreDe(q.it),
       id = q.it.id;
-    // elementos fijos
+    const def = TIPOS[q.it.tipo],
+      delTecho = def.muro || q.it.tipo === 'cortina';
+    // elementos fijos. Lo que llega hasta el techo se recorta alrededor de vigas y techos bajos
     for (const f of LOFT.fijos) {
-      if (q.plano && f.leve) continue;
+      if ((q.plano && f.leve) || (delTecho && f.y0 > 1.9)) continue;
       let s = 0;
       for (const r of q.r) if (cruza(r, f)) s = Math.max(s, solape(r.p, f.p));
       if (s > (f.leve ? 0.04 : TOL))
@@ -148,13 +159,13 @@ export function comprobar(items, solo) {
       add(2, `${May(A)} no cabe de alto: el techo está a ${Math.round(LOFT.H * 100)} cm`, id);
     if (q.plano) continue;
     for (const l of LOFT.libres)
-      if (q.r.some(r => r.y0 < 2 && r.y1 > 0.05 && solape(r.p, l.p) > 0.03))
+      if (q.r.some(r => !r.blando && r.y0 < 2 && r.y1 > 0.05 && solape(r.p, l.p) > 0.03))
         add(
           l.leve ? 1 : 2,
           l.leve ? `${May(A)} deja poco sitio delante de ${l.nombre}` : `${May(A)} tapa ${l.nombre}`,
           id,
         );
-    if (!['escritorio', 'lampara', 'planta', 'silla'].includes(q.it.tipo))
+    if (!['escritorio', 'lampara', 'planta', 'silla', 'cortina'].includes(q.it.tipo))
       for (const v of LOFT.ventanas)
         if (q.r.some(r => r.y1 > v.y0 + 0.35 && r.y0 < v.y1 && solape(r.p, v.delante) > 0.05)) {
           add(1, `${May(A)} tapa una ventana`, id);
@@ -187,7 +198,7 @@ export function comprobar(items, solo) {
           o =>
             o !== q &&
             !o.plano &&
-            o.r.some(b => !b.silla && b.y0 < (z.duro ? 2 : 1.2) && b.y1 > 0.12 && solape(p, b.p) > 0.005),
+            o.r.some(b => !b.silla && !b.blando && b.y0 < (z.duro ? 2 : 1.2) && b.y1 > 0.12 && solape(p, b.p) > 0.005),
         );
       };
       if (libre(tot)) {
@@ -246,7 +257,7 @@ export function comprobar(items, solo) {
       }
   };
   for (const f of LOFT.fijos) if (f.y0 < 1.9) llenar(f.p);
-  for (const q of P) if (!q.plano) for (const r of q.r) if (r.y0 < 1.9 && r.y1 > 0.12) llenar(r.p);
+  for (const q of P) if (!q.plano) for (const r of q.r) if (!r.blando && r.y0 < 1.9 && r.y1 > 0.12) llenar(r.p);
   const dist = distancias(oc, nx, nz, h),
     cel = ([x, z]) => Math.floor(z / h) * nx + Math.floor(x / h),
     ini = cel(LOFT.entrada);
@@ -406,7 +417,7 @@ export function ajustar(it, x, z, otros, iman = true) {
         dx = Math.max(b[0] - a[2], a[0] - b[2]),
         dz = Math.max(b[1] - a[3], a[1] - b[3]);
       if (dx > 0.7 || dz > 0.7) continue;
-      pega(b, 0.07);
+      pega(b, TIPOS[o.tipo].muro ? 0.13 : 0.07);
       if (dz > -0.02) {
         prueba('x', b[0] - a[0], 0.05);
         prueba('x', b[2] - a[2], 0.05);
@@ -444,10 +455,19 @@ export function ajustar(it, x, z, otros, iman = true) {
     }
   return { x: Math.round(x * 1000) / 1000, z: Math.round(z * 1000) / 1000 };
 }
+// las dos caras de un tabique puesto por el usuario, como si fueran paredes del piso
+const carasDe = o =>
+  [1, -1].map(s => {
+    const a = aMundo(o, -o.p.w / 2, (s * o.p.d) / 2),
+      b = aMundo(o, o.p.w / 2, (s * o.p.d) / 2),
+      c = aMundo(o, 0, (s * o.p.d) / 2 + s);
+    return { a, b, n: [c[0] - (a[0] + b[0]) / 2, c[1] - (a[1] + b[1]) / 2], giro: (o.giro + (s > 0 ? 0 : 180)) % 360 };
+  });
 // giro que deja la espalda del mueble contra la pared que tiene cerca
-export function paredCerca(it, x, z, max = 0.45) {
+export function paredCerca(it, x, z, otros = [], max = 0.45) {
+  const tabiques = otros.filter(o => o.id !== it.id && TIPOS[o.tipo].muro).flatMap(carasDe);
   let m = null;
-  for (const p of LOFT.paredes) {
+  for (const p of [...LOFT.paredes, ...tabiques]) {
     const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]),
       ux = (p.b[0] - p.a[0]) / L,
       uz = (p.b[1] - p.a[1]) / L,
@@ -458,6 +478,36 @@ export function paredCerca(it, x, z, max = 0.45) {
     if (s < max && (!m || s < m.s)) m = { s, giro: p.giro };
   }
   return m;
+}
+
+// largo y sitio que tendría un separador si fuera de lado a lado: hasta la pared, la columna o lo que haya alto por medio
+export function entreParedes(it, otros) {
+  const topes = [
+      ...LOFT.fijos.filter(f => !f.leve && f.y0 < 1.9),
+      ...otros
+        .filter(o => o.id !== it.id)
+        .flatMap(o => partes(o.tipo, o.p).filter(r => !r.blando && r.y1 > 1.2 && r.y0 < 1).map(r => ({ p: poli(o, r), y0: r.y0, y1: r.y1 }))), // prettier-ignore
+    ],
+    [ux, uz] = aMundo({ ...it, x: 0, z: 0 }, 1, 0),
+    { min, max } = TIPOS[it.tipo].campos.find(c => c.k === 'w'),
+    largo = s => {
+      let m = 1e9;
+      for (const lado of [-0.49, 0, 0.49])
+        for (const y of [0.3, 1.1]) {
+          const [x, z] = aMundo(it, 0, lado * it.p.d),
+            d = [ux * s, 0, uz * s];
+          if (Math.abs(d[0]) > 1e-6) m = Math.min(m, ((d[0] > 0 ? LOFT.W : 0) - x) / d[0]);
+          if (Math.abs(d[2]) > 1e-6) m = Math.min(m, ((d[2] > 0 ? LOFT.D : 0) - z) / d[2]);
+          for (const f of topes) m = Math.min(m, corta([x, y, z], d, f) ?? 1e9);
+        }
+      return m;
+    },
+    a = largo(-1),
+    b = largo(1),
+    w = Math.min(max, Math.floor((a + b) * 1000) / 1000);
+  if (!(a >= 0 && b >= 0 && w >= min)) return null;
+  const c = (b - a) / 2;
+  return { w, x: +(it.x + ux * c).toFixed(3), z: +(it.z + uz * c).toFixed(3) };
 }
 
 // busca un sitio libre para un mueble nuevo; ve(x, z) dice si ese punto se ve ahora en pantalla
@@ -487,6 +537,17 @@ export function hueco(it, otros, ve) {
           },
           Math.abs(t - L / 2) * 0.05,
         );
+      }
+    }
+  else if (def.separa)
+    // lo que separa espacios sale de una pared, perpendicular a ella
+    for (const p of LOFT.paredes) {
+      const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]),
+        u = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L];
+      for (let t = 0.5; t < L - 0.4; t += 0.25) {
+        const x = p.a[0] + u[0] * t + (p.n[0] * it.p.w) / 2,
+          z = p.a[1] + u[1] * t + (p.n[1] * it.p.w) / 2;
+        punt({ ...it, x, z, giro: (p.giro + 90) % 180 }, Math.hypot(x - LOFT.centro[0], z - LOFT.centro[1]) * 0.12);
       }
     }
   else

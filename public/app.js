@@ -1,8 +1,19 @@
 import { Motor, vistaFoto, vistaPlanta, vistaMaqueta, encuadre, anguloInicial, proyectar, rayo } from './motor.js';
 import { LOFT, corta as cortaFijo } from './piso.js';
 import { FOTOS } from './piso/fotos.js';
-import { TIPOS, ORDEN, ACABADOS, TELAS, completar, geometria, partes, usos } from './muebles.js';
-import { comprobar, ajustar, envuelve, paredCerca, hueco, poli, aMundo, aLocal, nombreDe } from './avisos.js';
+import { TIPOS, GRUPOS, ORDEN, ACABADOS, TELAS, completar, geometria, partes, usos } from './muebles.js';
+import {
+  comprobar,
+  ajustar,
+  envuelve,
+  paredCerca,
+  entreParedes,
+  hueco,
+  poli,
+  aMundo,
+  aLocal,
+  nombreDe,
+} from './avisos.js';
 import { EJEMPLOS } from './piso/ejemplos.js';
 import { nuevoId, cm, tope, num, sanear, deEjemplo, codificar, descodificar } from './disenos.js';
 
@@ -183,7 +194,7 @@ const claves = new Map();
 function pintarMueble(m, ab) {
   const k = JSON.stringify(m.p) + (ab ?? '');
   if (claves.get(m.id) !== k) {
-    motor.poner(m.id, geometria(m.tipo, m.p, semilla(m.id), ab));
+    motor.poner(m.id, geometria(m.tipo, m.p, semilla(m.id), ab), TIPOS[m.tipo].separa);
     claves.set(m.id, k);
   }
   motor.mover(m.id, m.x, m.p.y || 0, m.z, m.giro);
@@ -372,6 +383,8 @@ function tocado(x, y, dedo) {
       let t = corta(O, V, { ...r, x0: r.x0 - 0.02, x1: r.x1 + 0.02, z0: r.z0 - 0.02, z1: r.z1 + 0.02 });
       if (t === null || t > tapa + 0.03) continue;
       if (TIPOS[m.tipo].suelo) t += 60;
+      // en la maqueta la parte alta de un tabique se transparenta: se elige lo que se ve detrás
+      else if (E.modo === '3d' && TIPOS[m.tipo].separa && O[1] + V[1] * t > 1) t += 30;
       if (!mejor || t < mejor.t) mejor = { t, m };
     }
   }
@@ -516,7 +529,7 @@ function paso() {
   }
   const [x, y] = enSuelo(a.x + u.x - p.x, a.y + u.y - p.y);
   if (!G.alt && !m.libre && TIPOS[m.tipo].pared && !(m.p.y > 0)) {
-    const w = paredCerca(m, x, y);
+    const w = paredCerca(m, x, y, D().muebles);
     if (w) m.giro = w.giro;
   }
   Object.assign(m, ajustar(m, x, y, D().muebles, !G.alt));
@@ -753,6 +766,16 @@ function cambiar(m, k, v, fin) {
     redibuja(true);
   }, 200);
 }
+// alarga un separador hasta lo que tenga a cada lado
+function dePared(m) {
+  const e = entreParedes(m, D().muebles);
+  if (!e) return pista('Aquí no cabe. Muévelo un poco y prueba otra vez', 5000);
+  m.p = completar(m.tipo, { ...m.p, w: e.w });
+  m.x = e.x;
+  m.z = e.z;
+  pintarMueble(m);
+  tras();
+}
 // en el móvil, al cambiar un mueble la vista se acerca a él y luego vuelve
 let zAntes = null;
 function editar(m) {
@@ -889,6 +912,7 @@ function campo(c, m) {
 function campos(m) {
   return (
     listaAvisos(resumen.avisos.filter(a => a.ids.includes(m.id))).replace(/data-ir="[^"]*"/g, 'disabled') +
+    (TIPOS[m.tipo].separa ? '<button class="btn" id="bEntre">Ajustar de pared a pared</button>' : '') +
     TIPOS[m.tipo].campos
       .filter(c => c.k !== 'abierto' && (!c.si || c.si(m.p)))
       .map(c => campo(c, m))
@@ -905,6 +929,7 @@ cp.addEventListener('click', e => {
   if ('ej' in d) return ponEjemplo();
   if (d.ir) return elegir(d.ir);
   if (!m) return;
+  if (b.id === 'bEntre') return dePared(m);
   if (d.gir) {
     m.giro = (m.giro + +d.gir + 360) % 360;
     m.libre = true;
@@ -994,10 +1019,22 @@ ancha.addEventListener('change', () => {
 });
 
 // ---------- catálogo: tocar añade; con ratón también se arrastra ----------
-$('.cats').innerHTML = ORDEN.map(
-  (t, i) =>
-    `<button class="cat" data-nuevo="${t}"><i style="background-position:${-(i % 4) * 104}px ${-(i >> 2) * 78}px"></i>${TIPOS[t].nombre}</button>`,
-).join('');
+function verGrupo(g) {
+  $$('#grupos button').forEach((b, i) => b.setAttribute('aria-pressed', i === g));
+  $('.cats').innerHTML = GRUPOS[g][1]
+    .map(t => {
+      const i = ORDEN.indexOf(t);
+      return `<button class="cat" data-nuevo="${t}"><i style="background-position:${-(i % 4) * 104}px ${-(i >> 2) * 78}px"></i>${TIPOS[t].nombre}</button>`;
+    })
+    .join('');
+  $('#cat .sube').scrollTop = 0;
+}
+$('#grupos').innerHTML = GRUPOS.map(([t], i) => `<button data-g="${i}">${t}</button>`).join('');
+$('#grupos').onclick = e => {
+  const b = e.target.closest('[data-g]');
+  if (b) verGrupo(+b.dataset.g);
+};
+verGrupo(0);
 $('.cats').addEventListener('click', e => {
   const b = e.target.closest('[data-nuevo]');
   if (b && motor) anadir(b.dataset.nuevo);
