@@ -1,7 +1,7 @@
 // Los diseños (qué muebles hay y dónde): se limpian al llegar de fuera y se convierten en un enlace y al revés.
 import { LOFT } from './piso.js';
 import { TIPOS, completar } from './muebles.js';
-import { acerca } from './sitio.js';
+import { coloca } from './sitio.js';
 
 export const nuevoId = () => Math.random().toString(36).slice(2, 9);
 export const cm = m => Math.round(m * 100);
@@ -16,8 +16,8 @@ const limpioId = v =>
 function dentro(m) {
   for (const g of [0, 90]) {
     const giro = (m.giro + g) % 360,
-      q = acerca({ ...m, giro }, m.x, m.z);
-    if (q) return { ...m, giro, x: q[0], z: q[1] };
+      q = coloca({ ...m, giro });
+    if (q) return { ...m, giro, ...q };
   }
   return m;
 }
@@ -31,7 +31,12 @@ export function sanear(d) {
       const def = completar(m.tipo),
         p = {};
       for (const [k, v] of Object.entries(m.p || {}))
-        if (k in def && typeof v === typeof def[k] && (typeof v !== 'string' || v.length < (k === 'sil' ? 260 : 60)))
+        if (
+          k in def &&
+          typeof v === typeof def[k] &&
+          (typeof v !== 'number' || Number.isFinite(v)) &&
+          (typeof v !== 'string' || v.length < (k === 'sil' ? 260 : 60))
+        )
           p[k] = v;
       return dentro({
         id: limpioId(m.id),

@@ -4,6 +4,7 @@
 // Ejes locales: x ancho, y altura, z fondo. El frente mira a +z y el origen está en el suelo, en el centro.
 import { Malla, K, T, S, RX, RY, RZ, mul, lineal } from './malla.js';
 import { separadores } from './separadores.js';
+import { lamparas, luzDe } from './lamparas.js';
 import { PLANO } from './piso/plano.js';
 
 const TECHO = PLANO.alto;
@@ -1666,6 +1667,7 @@ export const TIPOS = {
       color: 'roble',
       colorPatas: 'negro',
       lampara: false,
+      on: true,
     },
     campos: [
       ops('uso', 'Para', [
@@ -1685,7 +1687,9 @@ export const TIPOS = {
       aca('color', 'Color'),
       aca('colorPatas', 'Color de las patas'),
       sino('lampara', 'Con lámpara'),
+      sino('on', 'Lámpara encendida', p => p.lampara),
     ],
+    luces: p => (p.lampara && p.on ? [{ p: [0, p.h + 0.3, 0], n: [0, -1, 0], tipo: 'todo', r: 0.06, lm: 400, rgb: luzDe('calida') }] : []), // prettier-ignore
     alCambiar: (p, k) => {
       if (k === 'uso')
         Object.assign(
@@ -1785,7 +1789,7 @@ export const TIPOS = {
             [0.125, h + 0.2],
             [0.095, h + 0.4],
           ],
-          { c: lineal('#f6ead2'), k: K.luz, g: 0 },
+          { c: lineal('#f6e2bd'), k: K.luz, g: p.on ? 1 : 0 },
           28,
         );
       } else if (p.uso === 'centro') {
@@ -1919,129 +1923,6 @@ export const TIPOS = {
               );
           }
       }
-    },
-  },
-
-  // ------------------------------------------------------------------ LÁMPARA DE PIE
-  lampara: {
-    nombre: 'Lámpara de pie',
-    def: { tipo: 'recta', h: 1.55, color: 'negro', pantalla: 'crudo' },
-    campos: [
-      ops('tipo', 'Tipo', [
-        ['recta', 'Recta'],
-        ['arco', 'De arco'],
-        ['tripode', 'Trípode'],
-      ]),
-      med('h', 'Alto', 1.1, 2.2),
-      ops('color', 'Metal', [
-        ['negro', 'Negro'],
-        ['laton', 'Latón'],
-        ['blanco', 'Blanco'],
-      ]),
-      tel('pantalla', 'Pantalla'),
-    ],
-    medidas: p =>
-      p.tipo === 'arco' ? { w: 1.25, d: 0.36 } : p.tipo === 'tripode' ? { w: 0.52, d: 0.52 } : { w: 0.38, d: 0.38 },
-    partes: p =>
-      p.tipo === 'arco'
-        ? [
-            { x0: -p.w / 2, x1: -p.w / 2 + 0.32, z0: -0.16, z1: 0.16, y0: 0, y1: p.h * 0.8 },
-            { x0: -p.w / 2, x1: p.w / 2, z0: -0.18, z1: 0.18, y0: p.h - 0.45, y1: p.h },
-          ]
-        : bloque(p),
-    hacer(p, g) {
-      const m = metal(p.color),
-        h = p.h,
-        pa = { c: lineal(hexDe(TELAS, p.pantalla)), k: K.luz, g: 0 };
-      if (p.tipo === 'arco') {
-        const x = -p.w / 2 + 0.16;
-        g.torno(
-          x,
-          0,
-          [
-            [0, 0],
-            [0.155, 0],
-            [0.16, 0.01],
-            [0.16, 0.035],
-            [0.15, 0.045],
-            [0, 0.045],
-          ],
-          liso('#d9d6cf', 0.5, K.piedra),
-          32,
-        );
-        const q = [];
-        for (let i = 0; i <= 18; i++) {
-          const t = i / 18;
-          q.push(
-            t < 0.35
-              ? [x, 0.04 + ((h - 0.6) * t) / 0.35, 0]
-              : [
-                  x + ((p.w - 0.34) * (1 - Math.cos(((t - 0.35) / 0.65) * Math.PI))) / 2,
-                  h - 0.56 + (0.55 * Math.sin(((t - 0.35) / 0.65) * Math.PI * 0.62)) / Math.sin(Math.PI / 2),
-                  0,
-                ],
-          );
-        }
-        g.tubo(q, 0.011, m, 10);
-        const f = q[q.length - 1];
-        g.barra(f, [f[0], f[1] - 0.05, 0], 0.006, m, 8);
-        g.torno(
-          f[0],
-          0,
-          [
-            [0.16, f[1] - 0.24],
-            [0.15, f[1] - 0.16],
-            [0.09, f[1] - 0.08],
-            [0.02, f[1] - 0.05],
-          ],
-          m,
-          32,
-        );
-        g.esfera(f[0], f[1] - 0.19, 0, 0.05, 0.05, 0.05, { c: [1, 0.86, 0.6], k: K.luz, g: 0 });
-        return;
-      }
-      if (p.tipo === 'tripode')
-        for (let i = 0; i < 3; i++) {
-          const a = (i / 3) * 2 * Math.PI + 0.5;
-          g.barra(
-            [Math.cos(a) * 0.025, h - 0.28, Math.sin(a) * 0.025],
-            [Math.cos(a) * 0.24, 0, Math.sin(a) * 0.24],
-            0.014,
-            p.color === 'negro' ? acab('roble', 1) : m,
-            10,
-            0.01,
-          );
-        }
-      else {
-        g.torno(
-          0,
-          0,
-          [
-            [0, 0],
-            [0.135, 0],
-            [0.14, 0.008],
-            [0.135, 0.018],
-            [0.012, 0.024],
-            [0.01, h - 0.25],
-            [0, h - 0.25],
-          ],
-          m,
-          32,
-        );
-      }
-      const R = p.tipo === 'tripode' ? 0.22 : 0.185;
-      g.torno(
-        0,
-        0,
-        [
-          [R, h - 0.29],
-          [R * 0.84, h],
-        ],
-        pa,
-        36,
-      );
-      g.cil(0, h - 0.27, h - 0.2, 0, 0.018, m);
-      g.esfera(0, h - 0.16, 0, 0.035, 0.045, 0.035, { c: [1, 0.9, 0.7], k: K.luz, g: 0 }, 10);
     },
   },
 
@@ -2243,11 +2124,13 @@ function brazo(p) {
 }
 
 Object.assign(TIPOS, separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, TECHO }));
+Object.assign(TIPOS, lamparas({ med, ops, num, sino, tel, acab, hexDe, TELAS, TECHO }));
 
 // el catálogo, por apartados. El orden es también el de los dibujos de catalogo.webp
 export const GRUPOS = [
-  ['Muebles', ['armario', 'cama', 'sofa', 'mesa', 'silla', 'escritorio', 'estanteria', 'comoda', 'zapatero', 'tv', 'mesita', 'alfombra', 'lampara', 'planta', 'otro']], // prettier-ignore
-  ['Para separar espacios', ['celosia', 'biombo', 'cortina', 'cristalera', 'tabique']],
+  ['Muebles', ['armario', 'cama', 'sofa', 'mesa', 'silla', 'escritorio', 'estanteria', 'comoda', 'zapatero', 'tv', 'mesita', 'alfombra', 'planta', 'otro']], // prettier-ignore
+  ['Lámparas', ['lamparaTecho', 'aplique', 'lampara']],
+  ['Separadores', ['celosia', 'biombo', 'cortina', 'cristalera', 'tabique']],
 ];
 export const ORDEN = GRUPOS.flatMap(([, l]) => l);
 
@@ -2256,16 +2139,17 @@ export function completar(tipo, p = {}) {
   const t = TIPOS[tipo],
     q = { h: 0.5, w: 0.5, d: 0.5, y: 0, ...t.def, ...p };
   // hasta el techo y ni un centímetro más
-  q.h = Math.min(q.h, TECHO);
-  q.y = Math.max(0, Math.min(q.y, TECHO - q.h));
   if (t.medidas) Object.assign(q, t.medidas(q));
+  q.h = Math.min(q.h, TECHO);
+  q.y = t.cuelga === 'techo' ? TECHO - q.h : Math.max(0, Math.min(q.y, TECHO - q.h));
   return q;
 }
 // entre qué valores se puede mover una medida: lo que admite el mueble y, a lo alto, lo que deja el techo
-export const rango = (c, p) => [
-  c.min,
-  c.k === 'h' ? Math.min(c.max, TECHO - (p.y || 0)) : c.k === 'y' ? Math.min(c.max, TECHO - p.h) : c.max,
-];
+export const rango = (c, p) =>
+  c.entre?.(p) || [
+    c.min,
+    c.k === 'h' && !c.cae ? Math.min(c.max, TECHO - (p.y || 0)) : c.k === 'y' ? Math.min(c.max, TECHO - p.h) : c.max,
+  ];
 export function partes(tipo, p) {
   return (TIPOS[tipo].partes || bloque)(p).map(r => ({ ...r, y0: r.y0 + (p.y || 0), y1: r.y1 + (p.y || 0) }));
 }

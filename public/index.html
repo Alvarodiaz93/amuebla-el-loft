@@ -355,6 +355,26 @@
       .enfoto #pista {
         top: 108px;
       }
+      .sim {
+        top: 10px;
+        height: 44px;
+        padding: 0 11px 0 8px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .sim svg.i {
+        width: 21px;
+        height: 21px;
+      }
+      #bLuz {
+        left: 10px;
+      }
+      #bLuz[aria-pressed='true'] {
+        background: #ffd75e;
+      }
       #carga {
         position: absolute;
         inset: 0;
@@ -495,6 +515,9 @@
       .acts [aria-pressed='true'] {
         background: var(--cam);
       }
+      .acts .on svg {
+        fill: #ffd75e;
+      }
       .sube {
         overflow-y: auto;
         overscroll-behavior: contain;
@@ -547,11 +570,196 @@
       #app[data-editar] #campos {
         display: block;
       }
-      #app[data-editar] :is(#modos, #aviso, #fotos) {
+      #app[data-editar] :is(#modos, #aviso, #fotos, .sim) {
         display: none;
       }
       #app[data-editar] #pista {
         top: 10px;
+      }
+      /* paneles de luz y de aire: ocupan el pie y dejan ver el loft encima */
+      .simula {
+        grid-area: p;
+        display: none;
+        flex-direction: column;
+        background: var(--bg);
+        height: 47%;
+        height: 47dvh;
+      }
+      #app[data-sim='luz']:not([data-sel]) #luz {
+        display: flex;
+      }
+      #app:not([data-sim='']) #pie {
+        display: none;
+      }
+      .simula .cab h2 {
+        font-variant-numeric: tabular-nums;
+        flex: none;
+      }
+      .simula .cab span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .simula .sube {
+        padding: 2px 16px 24px;
+      }
+      .dia {
+        display: flex;
+        align-items: flex-start;
+        gap: 4px;
+        padding: 0 16px 0 6px;
+        flex: none;
+      }
+      .dia > div {
+        flex: 1;
+        padding-top: 6px;
+      }
+      .simula .dia input[type='range']::-webkit-slider-runnable-track {
+        height: 16px;
+        border-radius: 8px;
+        background: var(--dia);
+      }
+      .simula .dia input[type='range']::-moz-range-track {
+        height: 16px;
+        border-radius: 8px;
+        background: var(--dia);
+      }
+      .simula .dia input[type='range']::-webkit-slider-thumb {
+        width: 28px;
+        height: 28px;
+        margin-top: -6px;
+        background: #fff;
+        border: 0;
+        box-shadow: 0 1px 5px #0009;
+      }
+      .simula .dia input[type='range']::-moz-range-thumb {
+        width: 28px;
+        height: 28px;
+        background: #fff;
+        border: 0;
+        box-shadow: 0 1px 5px #0009;
+      }
+      .dia p {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        color: var(--sua);
+        padding: 4px 7px 0;
+      }
+      .dia i {
+        font-style: normal;
+        width: 0;
+        display: flex;
+        justify-content: center;
+      }
+      .simula:not([data-anda]) .q,
+      .simula[data-anda] .p {
+        display: none;
+      }
+      .ops.cuatro {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        margin-top: 8px;
+      }
+      .ops.cuatro button {
+        padding: 4px 2px;
+        font-size: 15px;
+      }
+      .chip {
+        flex: none;
+        height: 36px;
+        margin-left: auto;
+        padding: 0 12px;
+        border-radius: 18px;
+        background: var(--cam);
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .chip[aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      .chip + .ic {
+        margin-left: 0;
+      }
+      .zona {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 3px 10px;
+        padding: 9px 0 0;
+      }
+      .zona b,
+      .lampa b {
+        font-weight: 600;
+      }
+      .zona span,
+      .lampa small {
+        color: var(--sua);
+        font-size: 14.5px;
+        font-variant-numeric: tabular-nums;
+      }
+      .barra {
+        grid-column: 1/-1;
+        height: 14px;
+        border-radius: 7px;
+        background: var(--cam);
+        display: flex;
+        overflow: hidden;
+        position: relative;
+        gap: 2px;
+      }
+      .barra i {
+        height: 100%;
+        flex: none;
+      }
+      .barra u {
+        position: absolute;
+        inset: 0 auto;
+        width: 2px;
+        margin-left: -1px;
+        background: var(--ink);
+      }
+      .lamps {
+        padding: 14px 0 6px;
+      }
+      .lamps .btn {
+        width: 100%;
+        margin-top: 6px;
+      }
+      .lampa {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        min-height: 54px;
+      }
+      .lampa > i {
+        flex: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 5px;
+      }
+      .lampa button:not(.sw) {
+        flex: 1;
+        display: grid;
+        text-align: left;
+        padding: 5px 0;
+      }
+      .lampa .sw {
+        flex: none;
+      }
+      .simula summary {
+        font-weight: 600;
+        padding: 12px 0;
+        cursor: pointer;
+      }
+      .simula .nota {
+        color: var(--sua);
+        font-size: 14.5px;
+        line-height: 1.35;
+        padding: 4px 0 12px;
+      }
+      .simula .sube > .btn {
+        width: 100%;
       }
       .cats {
         display: grid;
@@ -1040,11 +1248,29 @@
         #app[data-ver] :is(#cat, #ficha) {
           display: none !important;
         }
+        .simula {
+          grid-area: f;
+          height: auto;
+          border-left: 1px solid var(--lin);
+        }
+        #app:not([data-sim='']):not([data-sel]) #ficha {
+          display: none;
+        }
+        #app[data-ver]:not([data-sim='']) {
+          grid-template: 'h h' 58px 'e f' minmax(0, 1fr) / minmax(0, 1fr) 340px;
+        }
         .cab {
           padding-top: 12px;
         }
         .cats {
           grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        #grupos {
+          gap: 4px;
+          padding: 0 10px 10px;
+        }
+        #grupos button {
+          padding: 4px 6px;
         }
         .cat {
           cursor: grab;
@@ -1151,6 +1377,14 @@
             ><button role="tab" data-m="plano" aria-selected="false">Plano</button
             ><button role="tab" data-m="foto" aria-selected="false">Foto</button>
           </div>
+          <button class="flota sim" id="bLuz" aria-pressed="false">
+            <svg class="i" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="4.200" />
+              <path
+                d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300 7 7M17 17l1.700 1.700M18.700 5.300 17 7M7 17l-1.700 1.700"
+              /></svg
+            >Luz
+          </button>
           <button class="flota" id="aviso" hidden><i></i><span></span></button>
           <button class="flota" id="todo" hidden>Ver entero</button>
           <p id="pista" role="status"></p>
@@ -1165,6 +1399,7 @@
         <p id="pieT"></p>
       </div>
 
+      <section class="simula" id="luz" aria-label="Luz según la hora"></section>
       <button id="velo" tabindex="-1" aria-label="Cerrar"></button>
       <section id="cat" aria-label="Añadir mueble">
         <div class="cab">
@@ -1193,6 +1428,13 @@
           <button data-a="abrir">
             <svg class="i" viewBox="0 0 24 24"><path d="M5 21V4h9v17M3 21h18M14 6l5 2v11l-5 2M11 12.5h.01" /></svg
             ><span>Abrir</span>
+          </button>
+          <button data-a="luz">
+            <svg class="i" viewBox="0 0 24 24">
+              <path
+                d="M9 18h6M10 21h4M8.500 14.500a6 6 0 1 1 7 0c-.6.5-1 1.300-1 2V17h-5v-.5c0-.7-.4-1.500-1-2z"
+              /></svg
+            ><span>Apagar</span>
           </button>
           <button data-a="recolocar">
             <svg class="i" viewBox="0 0 24 24">

@@ -37,7 +37,9 @@ def abrir(b, url, w, h, dedo, contexto=None):
 
 def elige(p, toca, tipo):
     """Toca un mueble del catálogo, cambiando antes de grupo si hace falta."""
-    if not p.locator(f'[data-nuevo={tipo}]').count(): toca('#grupos [aria-pressed=false]')
+    for i in range(p.locator('#grupos button').count()):
+        if p.locator(f'[data-nuevo={tipo}]').count(): break
+        toca(f'#grupos [data-g="{i}"]')
     toca(f'[data-nuevo={tipo}]')
 
 
@@ -119,6 +121,17 @@ def modo_ver(p):
     p.touchscreen.tap(*a); time.sleep(.5); ver('y no hay nada que añadir ni que elegir', p.evaluate('loft.E.sel') is None and p.locator('#bAdd').is_hidden() and p.locator('#ficha').is_hidden()); p.tap('.quehacer [data-v="0"]'); ver('Editar vuelve a dejar cambiarlo', p.locator('#bAdd').is_visible())
 
 
+def luz(p):
+    hora = lambda h: p.evaluate("h => { const e = document.querySelector('#luz input[type=range]'); e.value = h; e.oninput(); e.onchange(); }", h)
+    luxes = lambda: p.evaluate("[...document.querySelectorAll('.zona span')].map(e => parseInt(e.textContent.replace(/\\D*$/, '')))")
+    vaciar(p); p.tap('#bLuz'); ver('«Luz» abre su panel', p.locator('#luz').is_visible() and p.evaluate('loft.motor.lux') > 0); hora(13); a = luxes(); hora(2); b = luxes(); ver('de noche se queda a oscuras', len(a) and all(x > 5 * y for x, y in zip(a, b)), [a, b])
+    p.tap('[data-l=mas]'); elige(p, p.tap, 'lamparaTecho'); ver('la lámpara nueva cuelga del techo', p.evaluate("import('./sitio.js').then(s => { const m = loft.D().muebles[0]; return Math.abs(m.p.y + m.p.h - s.techoSobre(m)) < .002 })")); p.tap('#fX'); c = luxes(); ver('y se nota en los números', max(c) > max(b) + 10, [b, c])
+    p.tap('#luz .sw'); ver('se apaga desde el panel', luxes() == b and p.evaluate('loft.D().muebles[0].p.on') is False); p.tap('#luz .sw')
+    p.tap('[data-l=quita]'); ver('y se vuelve a la luz normal', p.evaluate('loft.motor.lux') is None and not p.locator('#luz').is_visible())
+    p.tap('#bAdd'); elige(p, p.tap, 'aplique'); q = p.evaluate(CAJA); y0 = p.evaluate('loft.D().muebles.at(-1).p.y'); c = ((q['q'][0] + q['q'][2]) / 2, (q['q'][1] + q['q'][3]) / 2); dedo(p, c, (c[0] + 6, c[1] - 26)); m = p.evaluate('loft.D().muebles.at(-1)'); ver('una lámpara de pared se arrastra sin despegarse', p.evaluate("import('./sitio.js').then(s => { const m = loft.D().muebles.at(-1), q = s.coloca(m); return q.x === m.x && q.z === m.z && q.giro === m.giro })") and (m['p']['y'] != y0 or m['x'] != q['x'] or m['z'] != q['z']), m)
+    p.evaluate('loft.elegir(null)'); p.tap('.quehacer [data-v="1"]'); q = p.evaluate("(() => { const m = loft.D().muebles[0], q = loft.enPantalla(m, loft.vista()), r = document.querySelector('#lienzo').getBoundingClientRect(); return [(q[0] + q[2]) / 2 + r.left, (q[1] + q[3]) / 2 + r.top]; })()"); a = p.evaluate('loft.D().muebles[0].p.on'); dedo(p, q, q, 1); ver('en Ver, tocar una lámpara la enciende o la apaga', p.evaluate('loft.D().muebles[0].p.on') != a); p.tap('.quehacer [data-v="0"]'); vaciar(p, 'mesa')
+
+
 def fotos(b, url):
     """Cada foto, sin muebles, tiene que salir en pantalla igual que el archivo."""
     p = abrir(b, url, 390, 760, True)
@@ -141,7 +154,7 @@ def movil(b, url):
     p.evaluate('loft.elegir(loft.D().muebles[0].id)'); p.tap('#bEditar'); p.fill('#c-w', '180'); p.dispatch_event('#c-w', 'change'); ver('cambiar una medida', abs(p.evaluate('loft.D().muebles[0].p.w') - 1.8) < 1e-6); p.tap('#bEditar'); p.tap('#fX')
     p.tap('#bAdd'); elige(p, p.tap, 'tabique'); p.tap('#bEditar'); antes = p.evaluate('loft.D().muebles.at(-1).p.w'); p.tap('#bEntre'); m = p.evaluate('loft.D().muebles.at(-1)'); ver('un tabique se ajusta de pared a pared', m['p']['w'] > .2 and m['p']['w'] != antes and not any('choca' in a['txt'] or 'pared' in a['txt'] for a in p.evaluate('loft.comprobar([loft.D().muebles.at(-1)]).avisos')), m)
     p.tap('#campos [data-k=paso][data-v=corredera]'); p.tap('[data-a=abrir]'); time.sleep(.6); ver('y su puerta se abre', p.evaluate('loft.D().muebles.at(-1).p.abierto') is True); p.tap('#bEditar'); p.tap('#fX')
-    limites(p); sillas(p); modo_ver(p)
+    limites(p); sillas(p); modo_ver(p); luz(p)
     p.tap('#bDis'); p.tap('#nVacio'); ver('nuevo diseño vacío', p.evaluate(N) == 0 and p.evaluate('loft.E.dis.length') == 2)
     p.tap('#bDis'); p.tap('[data-nom]'); p.keyboard.type('Prueba ñ "x"'); p.keyboard.press('Enter'); time.sleep(.2); ver('cambiar el nombre', p.evaluate('loft.D().nombre') == 'Prueba ñ "x"'); p.tap('[data-dup]'); ver('duplicar un diseño', p.evaluate('loft.E.dis.length') == 3)
     p.tap('#bDis'); p.tap('[data-bor]'); ver('borrar pide confirmar', p.evaluate('loft.E.dis.length') == 3); p.tap('[data-bor]'); ver('borrar', p.evaluate('loft.E.dis.length') == 2); p.tap('#dDis [data-x]')

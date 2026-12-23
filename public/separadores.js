@@ -355,7 +355,7 @@ const pc = v => Math.round(v * 20) * 5 + ' %';
 const dato = c =>
   `Deja pasar cerca del ${pc(c.luz)} de la luz${c.aire < 0.03 ? ', pero no el aire' : ` y el ${pc(c.aire)} del aire`}. De frente tapa el ${pc(c.tapa)} de la vista`;
 // los mismos dibujos, a la escala de una hoja de biombo
-const DE_HOJA = {
+export const DE_HOJA = {
   listones: { dis: 'listones', liston: 0.022, sep: 0.028, d: 0.014 },
   girados: { dis: 'girados', liston: 0.05, sep: 0.012, giroL: '45' },
   horizontal: { dis: 'horizontal', liston: 0.032, sep: 0.024, d: 0.01 },

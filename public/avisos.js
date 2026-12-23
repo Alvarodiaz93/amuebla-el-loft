@@ -1,7 +1,7 @@
 // Comprobaciones de espacio: choques, puertas y cajones que no abren, ventanas tapadas y pasos estrechos.
 import { LOFT, corta } from './piso.js';
 import { TIPOS, partes, usos } from './muebles.js';
-import { aMundo, poli, envuelve, acerca, cabe } from './sitio.js';
+import { aMundo, poli, envuelve, acerca, cabe, coloca } from './sitio.js';
 
 // cuánto se solapan dos polígonos convexos (0 si no se tocan)
 function solape(A, B) {
@@ -50,7 +50,9 @@ const ART = {
   tv: 'el mueble de la tele',
   mesita: 'la mesita',
   alfombra: 'la alfombra',
-  lampara: 'la lámpara',
+  lampara: 'la lámpara de pie',
+  lamparaTecho: 'la lámpara de techo',
+  aplique: 'la lámpara de pared',
   planta: 'la planta',
   biombo: 'el biombo',
   cortina: 'la cortina',
@@ -138,7 +140,10 @@ export function comprobar(items, solo) {
     if (q.it.tipo !== 'cortina')
       for (const v of LOFT.ventanas) {
         const choca = (zona, y) => q.r.some(r => !r.silla && r.y1 > y && r.y0 < v.y1 && solape(r.p, zona) > 0.05);
-        if (!['escritorio', 'lampara', 'planta', 'silla'].includes(q.it.tipo) && choca(v.delante, v.y0 + 0.35))
+        if (
+          !['escritorio', 'lampara', 'lamparaTecho', 'aplique', 'planta', 'silla'].includes(q.it.tipo) &&
+          choca(v.delante, v.y0 + 0.35)
+        )
           add(1, `${May(A)} tapa una ventana`, id);
         else if (v.barrido && choca(v.barrido, v.y0 + 0.02)) add(1, `${May(A)} no deja abrir del todo la ventana`, id);
         else continue;
@@ -233,7 +238,7 @@ export function comprobar(items, solo) {
   };
   for (const f of LOFT.fijos) if (f.y0 < 1.9) llenar(f.p);
   for (const q of P)
-    if (!q.plano)
+    if (!q.plano && !TIPOS[q.it.tipo].cuelga)
       for (const r of q.r)
         if (!r.blando && r.y0 < 1.9 && r.y1 > 0.12) llenar(r.p, Math.min(r.x1 - r.x0, r.z1 - r.z0) < 0.07);
   const dist = distancias(oc, nx, nz, h),
@@ -358,11 +363,25 @@ function distancias(oc, nx, nz, h) {
 // ---------- colocar ----------
 // pega el mueble a paredes, elementos fijos y muebles vecinos. Devuelve la posición corregida y las guías usadas
 export function ajustar(it, x, z, otros, iman = true) {
-  const t = { ...it, x, z },
-    suelo = TIPOS[it.tipo].suelo,
+  const def = TIPOS[it.tipo],
+    t = { ...it, x, z },
+    suelo = def.suelo,
     guias = [],
     W = LOFT.W,
     D = LOFT.D;
+  // las lámparas no se arriman a nada: las de techo se centran sobre lo que tengan debajo
+  if (def.cuelga) {
+    if (iman && def.cuelga === 'techo')
+      for (const o of otros) {
+        if (o.id === it.id || TIPOS[o.tipo].cuelga || TIPOS[o.tipo].separa) continue;
+        const [x0, z0, x1, z1] = envuelve(o),
+          [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+        if (x < x0 - 0.1 || x > x1 + 0.1 || z < z0 - 0.1 || z > z1 + 0.1) continue;
+        if (Math.abs(x - cx) < 0.09) x = cx;
+        if (Math.abs(z - cz) < 0.09) z = cz;
+      }
+    return coloca(it, x, z) || { x: it.x, z: it.z };
+  }
   const a = envuelve(t);
   if (iman) {
     const mejor = { x: [0.13, null], z: [0.13, null] },
@@ -497,7 +516,25 @@ export function hueco(it, otros, ve) {
     c = { ...c, x: +c.x.toFixed(3), z: +c.z.toFixed(3) };
     if (cabe(c)) cand.push([extra + 3 * (1 - ve(c)), c]);
   };
-  if (def.pared && !(it.p.y > 0))
+  if (def.cuelga) {
+    const lejos = (x, z) =>
+        Math.min(9, ...otros.filter(o => TIPOS[o.tipo].luces).map(o => Math.hypot(o.x - x, o.z - z))),
+      pone = (x, z, extra) => {
+        const q = coloca(it, x, z);
+        // repartidas: mejor lejos de las que ya hay
+        if (q && Math.hypot(q.x - x, q.z - z) < 0.3) cand.push([extra + 3 * (1 - ve({ ...it, ...q })) + 1.5 * Math.max(0, 1.8 - lejos(q.x, q.z)), { ...it, ...q }]); // prettier-ignore
+      };
+    if (def.cuelga === 'techo') {
+      for (const o of otros) if (['mesa', 'escritorio'].includes(o.tipo)) pone(o.x, o.z, -1);
+      for (let x = 0.4; x < LOFT.W; x += 0.35)
+        for (let z = 0.4; z < LOFT.D; z += 0.35) pone(x, z, Math.hypot(x - LOFT.centro[0], z - LOFT.centro[1]) * 0.12);
+    } else
+      for (const p of LOFT.paredes) {
+        const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
+        for (let t = 0.3; t < L; t += 0.3)
+          pone(p.a[0] + ((p.b[0] - p.a[0]) * t) / L, p.a[1] + ((p.b[1] - p.a[1]) * t) / L, Math.abs(t - L / 2) * 0.05);
+      }
+  } else if (def.pared && !(it.p.y > 0))
     for (const p of LOFT.paredes) {
       const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
       for (let t = it.p.w / 2; t <= L - it.p.w / 2; t += 0.3) {
@@ -545,6 +582,6 @@ export function hueco(it, otros, ve) {
     if (!mejor || s + e < mejor[0]) mejor = [s + e, c];
   }
   if (mejor) return mejor[1];
-  const [x, z] = acerca(it, ...LOFT.centro) || LOFT.centro;
-  return { ...it, x, z };
+  const [x, z] = LOFT.centro;
+  return { ...it, x, z, ...coloca(it, x, z) };
 }

@@ -22,6 +22,15 @@ export const PLANO = {
     [0, 5.6],
   ],
 
+  // zonas en las que se mide la luz y el aire. «pide»: los lux que suele hacer falta tener sobre la mesa
+  zonas: [
+    { nombre: 'Entrada', pide: 100, x0: 0, x1: 3, z0: 0, z1: 3.5 },
+    { nombre: 'Centro', pide: 150, x0: 3, x1: 6, z0: 0, z1: 4.4 },
+    { nombre: 'Fondo', pide: 100, x0: 6, x1: 9, z0: 0, z1: 5.6 },
+    { nombre: 'Cocina', pide: 300, x0: 2.4, x1: 5, z0: 4.4, z1: 5.6, alto: 0.95 },
+  ],
+  lugar: { lat: 40.4, lon: -3.7, mira: 180, enfrente: 25 }, // hacia dónde dan las ventanas (180: sur) y qué ángulo tapa lo de enfrente
+
   suelo: { material: 'parquet', color: '#bda787' },
   techo: { color: '#efede9' },
   pared: { color: '#eceae5' },

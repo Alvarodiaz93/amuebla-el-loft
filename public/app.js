@@ -15,9 +15,10 @@ import {
   gradosDe,
 } from './muebles.js';
 import { comprobar, ajustar, paredCerca, entreParedes, hueco } from './avisos.js';
-import { aMundo, aLocal, poli, envuelve, acerca } from './sitio.js';
+import { aMundo, aLocal, poli, envuelve, acerca, coloca } from './sitio.js';
 import { EJEMPLOS } from './piso/ejemplos.js';
 import { nuevoId, cm, tope, num, sanear, deEjemplo, codificar, descodificar } from './disenos.js';
+import { panelLuz, sanearLuz } from './panel-luz.js';
 
 const $ = s => document.querySelector(s),
   $$ = s => [...document.querySelectorAll(s)];
@@ -35,7 +36,8 @@ const CLAVE = 'amuebla:' + LOFT.id,
 
 // ---------- estado ----------
 // panel: '' | 'cat' | 'editar'. silla: cuál de las sillas de la mesa elegida. ver: solo mirar, no se puede cambiar nada
-const E = { dis: [], cur: '', modo: '3d', foto: FOTOS[0]?.id, sel: null, silla: null, panel: '', ver: false };
+// sim: qué simulación tiene el panel abierto, '' | 'luz'. luz: su hora y sus ajustes, y si está puesta
+const E = { dis: [], cur: '', modo: '3d', foto: FOTOS[0]?.id, sel: null, silla: null, panel: '', ver: false, sim: '', luz: { si: false } }; // prettier-ignore
 const D = () => E.dis.find(d => d.id === E.cur) || E.dis[0],
   sel = () => E.sel && D().muebles.find(m => m.id === E.sel),
   sillasDe = m => TIPOS[m.tipo].sillas?.(m.p) || [];
@@ -45,6 +47,7 @@ function leer() {
     g = JSON.parse(localStorage.getItem(CLAVE));
   } catch {}
   const l = (g?.dis || []).map(sanear).filter(Boolean);
+  E.luz = { ...sanearLuz(g?.luz), si: false };
   if (l.length) {
     E.dis = l;
     E.cur = l.some(d => d.id === g.cur) ? g.cur : l[0].id;
@@ -58,7 +61,10 @@ function leer() {
 }
 function escribir() {
   try {
-    localStorage.setItem(CLAVE, JSON.stringify({ dis: E.dis, cur: E.cur, modo: E.modo, foto: E.foto, ver: E.ver }));
+    localStorage.setItem(
+      CLAVE,
+      JSON.stringify({ dis: E.dis, cur: E.cur, modo: E.modo, foto: E.foto, ver: E.ver, luz: E.luz }),
+    );
   } catch {}
 }
 
@@ -90,6 +96,7 @@ function ir(n) {
 
 // ---------- vistas ----------
 let motor,
+  luz,
   pend = false,
   vivo = false,
   escala = 1,
@@ -106,12 +113,20 @@ const zAct = () => (E.modo === 'foto' ? ZF[E.foto] : Z[E.modo]),
   vertical = () => sh > sw * 1.05,
   editando = () => E.panel === 'editar' && !ancha.matches,
   SUP = () => (editando() ? 0 : 58); // SUP: alto de las pestañas
+// de noche, el fondo se apaga
+let fondo = AZUL;
+function ponFondo() {
+  const c = luz?.calle ?? null,
+    t = c === null ? 1 : tope((Math.log10(c + 1) - 0.8) / 2.4, 0, 1);
+  fondo = [13, 25, 41].map((v, i) => (v / 255) * (1 - t) + AZUL[i] * t);
+  $('#escena').style.background = `rgb(${fondo.map(v => Math.round(v * 255))})`;
+}
 function vista(modo = E.modo, w = sw, h = sh, z, foto = E.foto) {
   return modo === 'foto'
-    ? vistaFoto(motor, foto, w, h, z || ZF[foto], AZUL)
+    ? vistaFoto(motor, foto, w, h, z || ZF[foto], fondo)
     : modo === 'plano'
-      ? vistaPlanta(w, h, z || Z.plano, AZUL, z ? 0 : SUP())
-      : vistaMaqueta(w, h, z || Z['3d'], AZUL, z ? 0 : SUP());
+      ? vistaPlanta(w, h, z || Z.plano, fondo, z ? 0 : SUP())
+      : vistaMaqueta(w, h, z || Z['3d'], fondo, z ? 0 : SUP());
 }
 // la foto llena la pantalla en vertical; en horizontal se ve entera
 const llenar = id => {
@@ -127,6 +142,29 @@ function entero(modo) {
     Object.assign(Z['3d'], a, { k: 1, x: LOFT.W / 2, z: LOFT.D / 2, mano: false, d0: encuadre(sw, sh, a, SUP()) });
   }
 }
+// al pasar la pantalla de alta a ancha, la maqueta se da la vuelta a la vista de todos
+let nGira = 0;
+function gira3d() {
+  const z = Z['3d'],
+    de = { az: z.az, el: z.el },
+    n = ++nGira,
+    t0 = performance.now(),
+    dur = E.modo !== '3d' || matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 420;
+  entero('3d');
+  if (!dur) return;
+  const a = { az: z.az, el: z.el },
+    cuadro = t => {
+      if (n !== nGira || G) return;
+      const u = tope((t - t0) / dur, 0, 1),
+        e = u * u * (3 - 2 * u);
+      for (const k of ['az', 'el']) z[k] = de[k] + (a[k] - de[k]) * e;
+      z.d0 = encuadre(sw, sh, z, SUP());
+      vivo = u < 1;
+      redibuja();
+      if (u < 1) requestAnimationFrame(cuadro);
+    };
+  cuadro(t0);
+}
 function medir() {
   const r = lz.getBoundingClientRect();
   if (r.width < 10 || r.height < 10 || (Math.abs(r.width - sw) < 1 && Math.abs(r.height - sh) < 1)) return;
@@ -136,7 +174,8 @@ function medir() {
   sh = r.height;
   for (const f of FOTOS)
     if (motor.fotos[f.id] && !ZF[f.id].mano) Object.assign(ZF[f.id], { k: llenar(f.id), x: 0, y: 0 });
-  if (!antes || (v0 !== vertical() && !Z['3d'].mano && E.panel !== 'editar')) entero('3d');
+  if (!antes) entero('3d');
+  else if (v0 !== vertical() && !Z['3d'].mano && E.panel !== 'editar') gira3d();
   else Z['3d'].d0 = encuadre(sw, sh, Z['3d'], SUP());
   limites();
 }
@@ -214,6 +253,7 @@ function montar() {
       claves.delete(id);
     }
   D().muebles.forEach(m => pintarMueble(m));
+  luz?.rehace();
 }
 function revisar() {
   resumen = comprobar(D().muebles);
@@ -224,6 +264,7 @@ function revisar() {
 function tras() {
   hito();
   revisar();
+  luz.rehace();
   escribir();
   pintar();
   redibuja(true);
@@ -433,11 +474,29 @@ function bajoDedo(x, y, dedo) {
   }
   return c || mejor;
 }
-function enSuelo(x, y) {
+// punto del suelo que hay bajo el dedo o, con «alto», el que está a esa altura: el techo, para lo que cuelga de él
+function enSuelo(x, y, alto = 0) {
+  const { o, d } = rayo(vista(), x, y, sw, sh),
+    s = Math.sign(alto - o[1]) || -1,
+    t = (alto - o[1]) / (s * Math.max(s * d[1], 0.035));
+  return [o[0] + d[0] * (s * d[1] > 0.035 ? t : Math.min(t, 14)), o[2] + d[2] * (s * d[1] > 0.035 ? t : Math.min(t, 14))]; // prettier-ignore
+}
+// punto de la pared que hay bajo el dedo, con su altura
+function enMuro(x, y) {
   const { o, d } = rayo(vista(), x, y, sw, sh);
-  let t = -o[1] / Math.min(d[1], -0.035);
-  if (d[1] > -0.035) t = Math.min(t, 14);
-  return [o[0] + d[0] * t, o[2] + d[2] * t];
+  let m = null;
+  for (const p of LOFT.paredes) {
+    const c = d[0] * p.n[0] + d[2] * p.n[1],
+      t = ((p.a[0] - o[0]) * p.n[0] + (p.a[1] - o[2]) * p.n[1]) / c;
+    if (c > -0.01 || t <= 0 || (m && t > m.t)) continue;
+    const X = o[0] + d[0] * t,
+      Y = o[1] + d[1] * t,
+      Q = o[2] + d[2] * t,
+      L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]),
+      s = ((X - p.a[0]) * (p.b[0] - p.a[0]) + (Q - p.a[1]) * (p.b[1] - p.a[1])) / L;
+    if (s > -0.05 && s < L + 0.05 && Y > 0 && Y < LOFT.H) m = { t, x: X, y: Y, z: Q };
+  }
+  return m;
 }
 
 // ---------- gestos: arrastrar un mueble lo mueve, arrastrar fuera gira o desplaza la vista ----------
@@ -467,8 +526,9 @@ for (const t of ['touchstart', 'touchmove'])
 function agarrar(m, p, n = null) {
   const q = n === null ? null : sillasDe(m)[n],
     [x, z] = q ? aMundo(m, q[0], q[1]) : [m.x, m.z],
-    a = proyectar(vista(), [x, 0, z], sw, sh);
-  return { t: 'mueve', m, n: q ? n : null, p, u: p, a };
+    c = TIPOS[m.tipo].cuelga,
+    alto = c === 'techo' ? m.p.y + m.p.h : c === 'pared' ? m.p.y + m.p.h / 2 : 0;
+  return { t: 'mueve', m, n: q ? n : null, p, u: p, a: proyectar(vista(), [x, alto, z], sw, sh), alto };
 }
 lz.addEventListener('pointerdown', e => {
   if (boton(e) || !motor) return;
@@ -564,9 +624,19 @@ function paso() {
       limites();
     }
   }
-  const [x, y] = enSuelo(a.x + u.x - p.x, a.y + u.y - p.y);
+  const px = a.x + u.x - p.x,
+    py = a.y + u.y - p.y,
+    cuelga = TIPOS[m.tipo].cuelga,
+    muro = cuelga === 'pared' && E.modo !== 'plano' && enMuro(px, py),
+    [x, y] = muro ? [muro.x, muro.z] : enSuelo(px, py, G.alto);
   if (G.n !== null) llevarSilla(m, G.n, x, y);
-  else {
+  else if (cuelga) {
+    // en la pared se mueve también a lo alto, de centímetro en centímetro
+    if (muro) m.p = { ...m.p, y: tope(cm(muro.y - m.p.h / 2) / 100, 0.1, LOFT.H - m.p.h) };
+    Object.assign(m, ajustar(m, x, y, D().muebles, !G.alt));
+    motor.mover(m.id, m.x, m.p.y, m.z, m.giro);
+    luz.lleva();
+  } else {
     if (!G.alt && !m.libre && TIPOS[m.tipo].pared && !(m.p.y > 0)) {
       // de espaldas a la pared que tenga cerca, si girado cabe ahí
       const w = paredCerca(m, x, y, D().muebles),
@@ -575,6 +645,7 @@ function paso() {
     }
     Object.assign(m, ajustar(m, x, y, D().muebles, !G.alt));
     motor.mover(m.id, m.x, m.p.y || 0, m.z, m.giro);
+    if (deLuz(m)) luz.lleva();
   }
   malos = new Set(
     comprobar(D().muebles, m.id)
@@ -624,7 +695,7 @@ function soltar() {
     if (E.ver) return tocarVer(g.p);
     const s = sel();
     if (tocaSuelo && s) {
-      const [x, y] = enSuelo(g.p.x, g.p.y);
+      const [x, y] = enSuelo(g.p.x, g.p.y, TIPOS[s.tipo].cuelga === 'techo' ? LOFT.H : 0);
       if (E.silla !== null) llevarSilla(s, E.silla, x, y);
       else Object.assign(s, ajustar(s, x, y, D().muebles));
       pintarMueble(s);
@@ -722,7 +793,8 @@ function quehacer(ver) {
 // en el modo Ver, tocar no elige nada: abre y cierra lo que se pueda abrir
 function tocarVer(p) {
   const m = tocado(p.x, p.y, true);
-  if (m && abrible(m)) abrir(m);
+  if (m && deLuz(m)) encender(m);
+  else if (m && abrible(m)) abrir(m);
 }
 
 // ---------- acciones ----------
@@ -796,9 +868,9 @@ function quitar(m) {
 // gira sin salirse: se aparta lo justo de la pared. Con «g» se prueba ese giro; si no cabe, devuelve false
 function ponGiro(m, g) {
   const giro = ((g % 360) + 360) % 360,
-    q = acerca({ ...m, giro }, m.x, m.z);
-  if (!q || Math.hypot(q[0] - m.x, q[1] - m.z) > 1.2) return false;
-  Object.assign(m, { giro, x: q[0], z: q[1], libre: true });
+    q = coloca({ ...m, giro });
+  if (!q || Math.hypot(q.x - m.x, q.z - m.z) > 1.2) return false;
+  Object.assign(m, { giro, ...q, libre: true });
   pintarMueble(m);
   return true;
 }
@@ -844,6 +916,13 @@ function recolocar(m) {
   if (m.p.sil) m.p = { ...m.p, sil: '' };
   const q = acerca(m, m.x, m.z);
   if (q) [m.x, m.z] = q;
+  pintarMueble(m);
+  tras();
+}
+// encender y apagar una lámpara
+const deLuz = m => !!TIPOS[m.tipo].luces && TIPOS[m.tipo].campos.some(c => c.k === 'on' && (!c.si || c.si(m.p)));
+function encender(m) {
+  m.p = { ...m.p, on: !m.p.on };
   pintarMueble(m);
   tras();
 }
@@ -897,12 +976,12 @@ function cambiar(m, k, v, fin) {
     [ux, uz] = aMundo({ ...m, x: 0, z: 0 }, 0, 1);
   // sitio que tendría con esas medidas, sin apartarse más de lo que ha crecido
   const prueba = p => {
-    const f = T.pared ? (p.d - antes.d) / 2 : 0, // si crece de fondo, la espalda se queda en su sitio
+    const f = T.pared || T.cuelga === 'pared' ? (p.d - antes.d) / 2 : 0, // si crece de fondo, la espalda se queda en su sitio
       x = m.x + ux * f,
       z = m.z + uz * f,
-      q = acerca({ ...m, p }, x, z),
+      q = coloca({ ...m, p }, x, z),
       crece = talla(p).reduce((s, t, i) => s + Math.abs(t - t0[i]), 0);
-    return q && Math.hypot(q[0] - x, q[1] - z) <= crece + 0.02 ? { p, x: q[0], z: q[1] } : null;
+    return q && Math.hypot(q.x - x, q.z - z) <= crece + 0.02 ? { p, ...q } : null;
   };
   let r = prueba(con(v));
   if (!r && (c?.t === 'cm' || c?.t === 'n')) {
@@ -921,7 +1000,7 @@ function cambiar(m, k, v, fin) {
   pintarMueble(m);
   if (fin) return tras();
   marcas();
-  $('#fMed').textContent = medidas(m.p);
+  $('#fMed').textContent = medidas(m);
   vivo = true;
   redibuja(true);
   clearTimeout(cambiar.t);
@@ -979,7 +1058,8 @@ function cerrarEditar() {
 
 // ---------- panel del mueble ----------
 const titulo = m => (m.tipo === 'otro' ? m.p.nombre : TIPOS[m.tipo].nombre),
-  medidas = p => `${cm(p.w)} × ${cm(p.d)} × ${cm(p.h)} cm`;
+  // de lo que cuelga interesa el tamaño, no la caja que ocupa
+  medidas = ({ tipo, p }) => (TIPOS[tipo].cuelga ? `${cm(p.w)} cm` : `${cm(p.w)} × ${cm(p.d)} × ${cm(p.h)} cm`);
 const listaAvisos = l =>
   l
     .map(
@@ -998,6 +1078,8 @@ function pintar(arriba) {
   app.toggleAttribute('data-sel', !!s);
   app.toggleAttribute('data-editar', E.panel === 'editar');
   app.toggleAttribute('data-cat', E.panel === 'cat');
+  app.dataset.sim = E.sim;
+  $('#bLuz').setAttribute('aria-pressed', E.luz.si);
   $('#nomDis').textContent = D().nombre;
   $('#bCmp').hidden = E.dis.length < 2;
   $('#deshacer').disabled = H.i <= 0;
@@ -1020,7 +1102,7 @@ function pintar(arriba) {
   if (s) {
     const una = E.silla !== null;
     $('#fNom').textContent = una ? 'Silla' : titulo(s);
-    $('#fMed').textContent = una ? 'Arrástrala para moverla sola' : medidas(s.p);
+    $('#fMed').textContent = una ? 'Arrástrala para moverla sola' : medidas(s);
     for (const a of ['recolocar', 'entera']) $(`[data-a=${a}]`).hidden = !una;
     for (const a of ['editar', 'copiar']) $(`[data-a=${a}]`).hidden = una;
     $('[data-a=recolocar]').disabled = !s.p.sil;
@@ -1028,6 +1110,11 @@ function pintar(arriba) {
     const ab = $('[data-a=abrir]');
     ab.hidden = una || !abrible(s);
     ab.lastElementChild.textContent = s.p.abierto ? 'Cerrar' : 'Abrir';
+    const lu = $('[data-a=luz]');
+    lu.hidden = una || !deLuz(s);
+    lu.lastElementChild.textContent = s.p.on ? 'Apagar' : 'Encender';
+    lu.classList.toggle('on', !!s.p.on);
+    $('[data-a=girar]').hidden = !una && !gira(s);
     $('#bEditar').setAttribute('aria-pressed', E.panel === 'editar');
     $('#bEditar').lastElementChild.textContent = E.panel === 'editar' ? 'Listo' : 'Cambiar';
     if (E.panel === 'editar' || ancha.matches) cp.innerHTML = campos(s);
@@ -1038,8 +1125,7 @@ function pintar(arriba) {
       ? listaAvisos(resumen.avisos) +
         D()
           .muebles.map(
-            m =>
-              `<button class="fila" data-ir="${m.id}"><b>${esc(titulo(m))}</b><small>${medidas(m.p)}</small></button>`,
+            m => `<button class="fila" data-ir="${m.id}"><b>${esc(titulo(m))}</b><small>${medidas(m)}</small></button>`,
           )
           .join('')
       : '<p style="color:var(--sua);padding:10px 0 6px">Arrastra un mueble de la izquierda hasta el loft para empezar.</p>' +
@@ -1068,7 +1154,7 @@ function campo(c, m) {
   if (c.t === 'si')
     return `<div class="f fila2"><span class="l" id="${id}">${L}</span><button class="sw" role="switch" data-k="${c.k}" data-sw aria-checked="${!!v}" aria-labelledby="${id}"></button></div>`;
   if (c.t === 'aca' || c.t === 'tela') {
-    const T = c.t === 'aca' ? ACABADOS : TELAS,
+    const T = c.tabla || (c.t === 'aca' ? ACABADOS : TELAS),
       prop = String(v)[0] === '#';
     return `<div class="f"><span class="l">${L}</span><div class="cols" role="group" aria-label="${L}">${Object.entries(
       T,
@@ -1083,6 +1169,8 @@ function campo(c, m) {
   }
   return `<div class="f"><label for="${id}">${L}</label><input type="text" id="${id}" data-k="${c.k}" maxlength="30" value="${esc(v)}"></div>`;
 }
+// lo redondo que cuelga del techo y lo que va en la pared no se giran
+const gira = m => !TIPOS[m.tipo].cuelga || (TIPOS[m.tipo].cuelga === 'techo' && m.p.w !== m.p.d);
 const campoGiro = g =>
   `<div class="f fila2"><label for="c-giro">Giro</label><div class="pas"><button data-gir="-15" aria-label="Girar 15 grados a la izquierda">−</button><input id="c-giro" type="number" inputmode="numeric" min="0" max="359" value="${Math.round(g)}"><span>°</span><button data-gir="15" aria-label="Girar 15 grados a la derecha">+</button></div></div>`;
 function campos(m) {
@@ -1096,7 +1184,7 @@ function campos(m) {
       .filter(c => c.k !== 'abierto' && (!c.si || c.si(m.p)))
       .map(c => campo(c, m))
       .join('') +
-    campoGiro(m.giro)
+    (gira(m) ? campoGiro(m.giro) : '')
   );
 }
 // giro escrito o por pasos, del mueble o de la silla elegida
@@ -1169,6 +1257,7 @@ $('#acts').addEventListener('click', e => {
   ({
     girar: () => girar(m, 90),
     abrir: () => abrir(m),
+    luz: () => encender(m),
     editar: () => (E.panel === 'editar' ? cerrarEditar() : editar(m)),
     copiar: () => duplicar(m),
     quitar: () => quitar(m),
@@ -1189,6 +1278,49 @@ $('#bAdd').onclick = () => {
   pintar();
   $('#cat .sube').scrollTop = 0;
   $('#catX').focus({ preventScroll: true });
+};
+
+// ---------- luz según la hora ----------
+function simular(cual) {
+  if (E.panel === 'editar') cerrarEditar();
+  E.panel = '';
+  E.sim = E.sim === cual ? '' : cual;
+  if (E.sim === 'luz' && !E.luz.si) {
+    E.luz.si = true;
+    luz.pon(E.luz);
+  }
+  if (E.sim) elegir(null);
+  escribir();
+  pintar();
+  medir();
+}
+$('#bLuz').onclick = () => motor && simular('luz');
+const ponerPaneles = () => {
+  luz = panelLuz($('#luz'), {
+    motor,
+    muebles: () => D().muebles,
+    nombre: m => esc(titulo(m)),
+    encender,
+    elegir: m => (E.ver ? null : elegir(m.id)),
+    anadir() {
+      if (E.ver) quehacer(false);
+      verGrupo(GRUPOS.findIndex(g => g[0] === 'Lámparas'));
+      E.panel = 'cat';
+      pintar();
+    },
+    pinta(v) {
+      ponFondo();
+      vivo = v;
+      redibuja(true);
+    },
+    guarda: escribir,
+    cierra: () => simular('luz'),
+    quita() {
+      E.luz.si = false;
+      luz.pon(null);
+      simular('luz');
+    },
+  });
 };
 $('#catX').onclick = $('#velo').onclick = () => {
   E.panel = '';
@@ -1237,13 +1369,14 @@ $('.cats').addEventListener('pointerdown', e => {
     const p = pos(ev);
     if (!m) {
       if (p.x < 0 || p.y < 0 || p.x > sw || p.y > sh) return;
-      const q = enSuelo(p.x, p.y);
+      const alto = TIPOS[b.dataset.nuevo].cuelga === 'techo' ? LOFT.H : 0,
+        q = enSuelo(p.x, p.y, alto);
       m = { id: nuevoId(), tipo: b.dataset.nuevo, x: q[0], z: q[1], giro: 0, p: completar(b.dataset.nuevo) };
       D().muebles.push(m);
       pintarMueble(m);
       E.sel = m.id;
       vivo = true;
-      G = { t: 'mueve', act: true, m, n: null, p, u: p, a: p };
+      G = { t: 'mueve', act: true, m, n: null, p, u: p, a: p, alto };
     }
     G.u = p;
     G.alt = ev.altKey;
@@ -1471,6 +1604,7 @@ async function pintarCmp() {
     for (const l of 'ab') {
       await espera(16);
       if (n !== C.n || !$('#dCmp').open) return;
+      luz.con(dd(l).muebles);
       lado(l)
         .querySelector('.im')
         .replaceChildren(motor.fija(v, W, H, lotes, paraMotor(dd(l))));
@@ -1719,6 +1853,7 @@ async function arrancar() {
   $('#nomDis').textContent = D().nombre;
   try {
     motor = new Motor(gl);
+    ponerPaneles();
   } catch (e) {
     $('#carga').innerHTML =
       '<span>Este navegador no puede mostrar gráficos 3D. Prueba con Chrome, Edge, Firefox o Safari actualizados.</span>';

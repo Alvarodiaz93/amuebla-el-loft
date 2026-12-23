@@ -1,17 +1,19 @@
 // Motor de imagen.
 // Idea: el piso se ilumina con muchas luces pequeñas repartidas por ventanas, techo, paredes y suelo
-// (la luz que rebota se calcula una vez). Cada luz tiene su mapa de sombras. Mientras mueves algo se usa
+// (cuánta sale de cada sitio lo dice luz.js). Cada luz tiene su mapa de sombras. Mientras mueves algo se usa
 // un solo lote de luces; al parar se acumulan lotes distintos y las sombras salen suaves.
+// Las lámparas y el sol van aparte: su luz directa se calcula en cada píxel, también con su mapa de sombras.
 // Sobre una foto, los elementos fijos no se dibujan: solo oscurecen la foto donde un mueble quita luz y
 // tapan los muebles que quedan detrás.
 import * as THREE from './three.module.min.js';
 import { LOFT, geometriaFija, superficies, caras, seVen, enSala, corta } from './piso.js';
 import { TIPOS, geometria } from './muebles.js';
+import { Luz, azarDe, lum, CIELO, INTENSIDAD } from './luz.js';
 
 const COMUN = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DShadow; precision highp sampler3D;
 #define PI 3.14159265
-uniform vec4 uLP[LUCES]; uniform vec4 uLN[LUCES]; uniform vec3 uLC[LUCES];
+uniform vec4 uLP[TODAS]; uniform vec4 uLN[TODAS]; uniform vec3 uLC[LUCES];
 uniform sampler2DShadow uSom; uniform vec2 uZ; uniform float uTan;
 uniform sampler2D uPie; uniform vec4 uTabla; uniform float uAlReves; uniform vec3 uCaja; uniform float uRebote; uniform float uSombra;
 float sombra(int i, vec3 p){
@@ -21,6 +23,7 @@ float sombra(int i, vec3 p){
   vec2 t=(vec2(float(i%LADO),float(i/LADO))+xy*.5+.5)/float(LADO);
   return textureLod(uSom, vec3(t, (uZ.x*z+uZ.y)/z*.5+.5), 0.);
 }
+float brillo(vec3 l, vec3 n, vec3 v, float ex){ vec3 h=normalize(l+v); float vh=max(dot(v,h),0.); return pow(max(dot(n,h),0.),ex)*(ex+8.)*.125*(.04+.96*pow(1.-vh,5.)); }
 void luz(vec3 p, vec3 n, vec3 v, float br, out vec3 E, out vec3 E0, out vec3 S){
   E=vec3(0.); E0=E; S=E; float ex=mix(12.,90.,br);
   for(int i=0;i<LUCES;i++){
@@ -30,33 +33,40 @@ void luz(vec3 p, vec3 n, vec3 v, float br, out vec3 E, out vec3 E0, out vec3 S){
     f*=mix(1.,mix(.55,1.2,smoothstep(-.25,.45,l.y)),ven);
     float s=1.; if(uSombra>.5){ s=sombra(i,p+n*.014+l*.012); s=mix(s,1.,mix(uRebote,.03,ven)); }
     vec3 c=uLC[i]*f; E0+=c*cr; E+=c*cr*s;
-    if(br>0.){ vec3 h=normalize(l+v); float vh=max(dot(v,h),0.); S+=c*s*cr*pow(max(dot(n,h),0.),ex)*(ex+8.)*.125*(.04+.96*pow(1.-vh,5.)); } }
+    if(br>0.) S+=c*s*cr*brillo(l,n,v,ex); }
   }
 }
-// uCara: luz que devuelve cada lado de la sala; uCaraM: su color y material. Ventanas: esquina, lado a lo largo y lado a lo alto
-uniform vec3 uCara[6]; uniform vec4 uCaraM[6]; uniform vec4 uVenP[VENTANAS]; uniform vec4 uVenU[VENTANAS]; uniform vec4 uVenV[VENTANAS]; uniform vec3 uCielo; uniform float uDirecta;
-vec3 ari(vec3 a, vec3 b){ float x=dot(a,b), y=abs(x), v=(.8543985+(.4965155+.0145206*y)*y)/(3.4175940+(4.1616724+y)*y); return cross(a,b)*(x>0.?v:.5*inversesqrt(max(1.-x*x,1e-7))-v); }
-float ff(vec3 F, vec3 n){ float l=length(F); return max((l*l+dot(F,n))/(l+1.),0.); }
-#ifdef NIVELES
-// pisos que no son una caja: la luz de la habitación vacía sale de una rejilla calculada al cargar, con seis direcciones por punto
-uniform sampler3D uVol;
-vec3 vol(vec3 q, float d){ float y=clamp(q.y*NIVELES,.5,NIVELES-.5); return texture(uVol,vec3(q.x,q.z,(d*NIVELES+y)/(6.*NIVELES))).rgb; }
-vec3 ambiente(vec3 p, vec3 n){ vec3 q=(p+n*.2)/uCaja, s=n*n; return s.x*vol(q,n.x>0.?0.:1.)+s.y*vol(q,n.y>0.?2.:3.)+s.z*vol(q,n.z>0.?4.:5.); }
-#else
-// luz que llega a un punto con la habitación vacía: cada pared, suelo, techo y ventana como un rectángulo luminoso
-vec3 ambiente(vec3 p, vec3 n){
-  p=clamp(p,vec3(.02),uCaja-.02); vec3 a=-p, b=uCaja-p;
-  vec3 v0=normalize(a), v1=normalize(vec3(b.x,a.yz)), v2=normalize(vec3(a.x,b.y,a.z)), v3=normalize(vec3(b.xy,a.z)), v4=normalize(vec3(a.xy,b.z)), v5=normalize(vec3(b.x,a.y,b.z)), v6=normalize(vec3(a.x,b.yz)), v7=normalize(b);
-  vec3 x0=ari(v0,v1), x1=ari(v2,v3), x2=ari(v4,v5), x3=ari(v6,v7), y0=ari(v0,v2), y1=ari(v1,v3), y2=ari(v4,v6), y3=ari(v5,v7), z0=ari(v0,v4), z1=ari(v1,v5), z2=ari(v2,v6), z3=ari(v3,v7);
-  vec3 f=z0+y2-z2-y0; vec3 E=uCara[0]*ff(f*-sign(f.x),n); f=z1+y3-z3-y1; E+=uCara[1]*ff(f*sign(f.x),n);
-  f=x0+z1-x2-z0; E+=uCara[2]*ff(f*-sign(f.y),n); f=x1+z3-x3-z2; E+=uCara[3]*ff(f*sign(f.y),n);
-  f=x0+y1-x1-y0; E+=uCara[4]*ff(f*-sign(f.z),n); f=x2+y3-x3-y2; E+=uCara[5]*ff(f*sign(f.z),n);
-  for(int i=0;i<VENTANAS;i++){ vec3 P=uVenP[i].xyz-p, U=uVenU[i].xyz, V=uVenV[i].xyz, c=P+(U+V)*.5; if(dot(c,cross(U,V))>-1e-4) continue; // por detrás no ilumina
-    vec3 q0=normalize(P), q1=normalize(P+U), q2=normalize(P+U+V), q3=normalize(P+V), l=normalize(c);
-    f=ari(q0,q1)+ari(q1,q2)+ari(q2,q3)+ari(q3,q0); E+=(uCielo*mix(.55,1.2,smoothstep(-.25,.45,l.y))-uCara[int(uVenV[i].w)])*ff(f*sign(dot(f,l)),n); }
-  return max(E,vec3(0.));
+// lámparas: uFP posición y tamaño; uFN hacia dónde y tipo (-2 todo alrededor, -1 una cara, el coseno del borde si es un haz); uFC color y qué mapa de sombras
+uniform int uNF; uniform vec4 uFP[FOCOS]; uniform vec4 uFN[FOCOS]; uniform vec4 uFC[FOCOS];
+// sol: uSol hacia dónde está y si lo hay
+uniform vec4 uSol; uniform vec3 uSolC; uniform mat4 uSolM; uniform sampler2DShadow uSolS; uniform float uTope;
+float lumi(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
+uniform vec4 uVenP[VENTANAS]; uniform vec4 uVenU[VENTANAS]; uniform vec4 uVenV[VENTANAS];
+// el sol solo entra por las ventanas: sin esto se cuela por las juntas de muros y techo. Lo de detrás del cristal lo decide el mapa
+bool porVentana(vec3 p){
+  for(int i=0;i<VENTANAS;i++){ vec3 P=uVenP[i].xyz, U=uVenU[i].xyz, V=uVenV[i].xyz, n=cross(U,V); float d=dot(uSol.xyz,n); if(d>-1e-5) continue; float s=dot(P-p,n)/d; if(s<-.35) continue;
+    vec3 h=p+uSol.xyz*max(s,0.)-P; vec2 e=vec2(dot(h,U)/dot(U,U),dot(h,V)/dot(V,V)); if(e.x>-.02&&e.x<1.02&&e.y>-.02&&e.y<1.02) return true; }
+  return false;
 }
-#endif
+vec3 directa(vec3 p, vec3 n, vec3 v, float br, inout vec3 S){
+  vec3 E=vec3(0.); float ex=mix(12.,90.,br);
+  for(int i=0;i<FOCOS;i++){ if(i>=uNF) break;
+    vec3 d=uFP[i].xyz-p; float r2=dot(d,d)+1e-6; vec3 l=d*inversesqrt(r2); float cr=dot(l,n); if(cr<=0.) continue;
+    float ce=dot(-l,uFN[i].xyz), k=uFN[i].w, f=k<-1.5?1.:k<-.5?max(ce,0.):smoothstep(k,mix(k,1.,.35),ce); if(f<=0.) continue;
+    f/=r2+uFP[i].w; int s=int(uFC[i].w); if(s>=0) f*=sombra(LUCES+s,p+n*.014+l*.012);
+    vec3 c=uFC[i].rgb*f*cr; E+=c; if(br>0.) S+=c*brillo(l,n,v,ex); }
+  if(uSol.w>.5){ float c=dot(n,uSol.xyz); if(c>0.&&porVentana(p)){ vec3 t=(uSolM*vec4(p+n*.025,1.)).xyz*.5+.5; vec3 q=uSolC*c*textureLod(uSolS,vec3(t.xy,t.z-.0012),0.); E+=q; if(br>0.) S+=q*min(brillo(uSol.xyz,n,v,ex),.6); } }
+  return E;
+}
+// lo muy iluminado se comprime, como hace el ojo: una mancha de sol sigue teniendo dibujo
+vec3 topar(vec3 E){ return E/(1.+lumi(E)*uTope); }
+// uCara: luz que devuelve cada lado de la sala; uCaraM: su color y material. Ventanas: esquina, lado a lo largo y lado a lo alto
+uniform vec3 uCara[6]; uniform vec4 uCaraM[6]; uniform vec3 uCielo; uniform float uDirecta;
+// luz de la habitación vacía: una rejilla con seis direcciones por punto. uVol, la de ahora; uVol0, la de día sin hora
+uniform sampler3D uVol; uniform sampler3D uVol0;
+vec3 capa(sampler3D t, vec3 q, float d){ float y=clamp(q.y*NIVELES,.5,NIVELES-.5); return texture(t,vec3(q.x,q.z,(d*NIVELES+y)/(6.*NIVELES))).rgb; }
+vec3 deRejilla(sampler3D t, vec3 p, vec3 n){ vec3 q=(p+n*.2)/uCaja, s=n*n; return s.x*capa(t,q,n.x>0.?0.:1.)+s.y*capa(t,q,n.y>0.?2.:3.)+s.z*capa(t,q,n.z>0.?4.:5.); }
+vec3 ambiente(vec3 p, vec3 n){ return deRejilla(uVol,p,n); }
 // luz con muebles = luz de la habitación vacía x parte de las luces que no queda tapada
 vec3 iluminar(vec3 p, vec3 n, vec3 E, vec3 E0){ if(uDirecta>.5) return E; vec3 A=ambiente(p,n), e=A*.12+1e-4; return A*(E+e)/(E0+e); }
 vec3 aLin(vec3 c){ return mix(c/12.92, pow((c+.055)/1.055, vec3(2.4)), step(.04045,c)); }
@@ -126,7 +136,7 @@ const FRAG =
   COMUN +
   /* glsl */ `
 in vec3 vP; in vec3 vN; in vec3 vQ; in vec3 vC; flat in vec4 vM; out vec4 oC;
-uniform vec3 uOjo; uniform vec4 uOrto; uniform vec3 uExpo; uniform vec4 uPend; uniform vec3 uPlano; uniform float uAlfa; uniform float uRelleno; uniform float uMedia; uniform float uPaso; uniform float uVelo;
+uniform vec3 uOjo; uniform vec4 uOrto; uniform vec3 uExpo; uniform vec4 uPend; uniform vec3 uPlano; uniform float uAlfa; uniform vec4 uMaq; uniform float uMedia; uniform float uPaso; uniform float uVelo; uniform float uBrillo;
 // grano que cambia en cada pasada: al acumularlas, lo que descarta parte de los píxeles se ve translúcido
 float grano(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uPaso*.61803399); }
 void main(){
@@ -134,16 +144,17 @@ void main(){
   if(uVelo>.5&&grano()>mix(1.,.2,smoothstep(.7,1.5,vP.y))) discard; // en la maqueta, lo que separa espacios se desvanece hacia arriba
   if(k>13.5&&k<14.5){ oC=vec4(uPlano,uAlfa); return; }
   if(k>16.5&&k<17.5){ if(uPaso<.5||grano()>.16) discard; } else if(k>15.5&&k<16.5&&grano()>.62) discard; // vidrio y visillo
-  bool tela2=k>14.5&&k<16.5; if((tela2||k>6.5&&k<7.5)&&dot(n,v)<0.) n=-n; // hojas y cortinas: dos caras
+  bool tela2=k>14.5&&k<16.5; if((tela2||k>6.5&&k<7.5||k>5.5&&k<6.5)&&dot(n,v)<0.) n=-n; // hojas, cortinas y pantallas: dos caras
+  if(k>5.5&&k<6.5) br=0.;
   vec3 c=material(k,vC,vQ,vP,n,vM.z,vM.w), E,E0,S, L;
-  luz(vP,n,v,(k>.5&&k<1.5)?br:br,E,E0,S);
-  E=iluminar(vP,n,E,E0); if(tela2) E=E*.82+ambiente(vP,-n)*(k>15.5?.42:.16); if(uRelleno>0.){ E=mix(E,vec3(dot(E,vec3(.33))),.62)+uRelleno;
-#ifdef NIVELES
-    E*=pow(max(dot(E,vec3(.33)),1e-4)/uMedia,-.5); // un piso profundo tiene mucha diferencia entre la ventana y el fondo: en la maqueta se suaviza
-#endif
-  } if(vP.y<.03&&n.y>.8) E*=pie(vP,k>9.5);
+  luz(vP,n,v,br,E,E0,S);
+  E=iluminar(vP,n,E,E0); if(tela2) E=E*.82+ambiente(vP,-n)*(k>15.5?.42:.16);
+  if(uDirecta<.5){ E+=directa(vP,n,v,br,S); if(tela2){ vec3 z=vec3(0.); E+=directa(vP,-n,v,0.,z)*(k>15.5?.4:.14); } if(uTope>0.) E=topar(E); }
+  // maqueta: algo de relleno, y se suaviza la diferencia entre la ventana y el fondo. uMaq: relleno, gris, suavizado
+  if(uMaq.x>0.){ E=mix(E,vec3(dot(E,vec3(.33))),uMaq.y)+uMaq.x; E*=pow(max(dot(E,vec3(.33)),1e-4)/uMedia,-uMaq.z); }
+  if(vP.y<.03&&n.y>.8) E*=pie(vP,k>9.5);
   L=c*E;
-  if(k>16.5&&k<17.5) L=entorno(vP,reflect(-v,n))+S; else if(k>5.5&&k<6.5) L=vC*(E*.55+dot(E0,vec3(.33))*.35+uCara[5]*.28);
+  if(k>16.5&&k<17.5) L=entorno(vP,reflect(-v,n))+S; else if(k>5.5&&k<6.5) L=vC*(E*.55+dot(E0,vec3(.33))*.35+uCara[5]*.28+vM.y*uBrillo/uExpo);
   else if(k>3.5&&k<4.5) L=entorno(vP,reflect(-v,n))*.86+c*E*.05;
   else { float fr=.04+.96*pow(1.-max(dot(n,v),0.),5.);
     if(k>4.5) { if(k<5.5) L=c*E+entorno(vP,reflect(-v,n))*(fr*.8+.012); else L+=S*.5; }
@@ -153,21 +164,26 @@ void main(){
 }`;
 
 // la foto, oscurecida donde los muebles quitan luz
+// Sin hora, solo se oscurece. Con hora, se le quita la luz con la que se hizo y se le pone la de ahora
 const FRAG_FOTO =
   COMUN +
   /* glsl */ `
 in vec3 vP; in vec3 vN; in vec3 vQ; in vec3 vC; flat in vec4 vM; out vec4 oC;
-uniform sampler2D uFoto; uniform vec4 uEnc; uniform vec2 uRes;
+uniform sampler2D uFoto; uniform vec4 uEnc; uniform vec2 uRes; uniform float uSim;
 void main(){
   vec3 n=normalize(vN), E,E0,S; if((vM.x>17.5||vM.x>10.5&&vM.x<13.5)&&vM.z>.5) n=vec3(sin(vM.z-1.),0.,cos(vM.z-1.)); // pared: siempre su cara interior
   luz(vP,n,vec3(0.,1.,0.),0.,E,E0,S);
-  vec2 uv=((gl_FragCoord.xy/uRes*2.-1.)-uEnc.zw)/uEnc.xy*.5+.5;
-  vec3 e=ambiente(vP,n)*.05+1e-4, c=aLin(texture(uFoto,uv).rgb)*clamp((E+e)/(E0+e),0.,1.);
+  vec2 uv=((gl_FragCoord.xy/uRes*2.-1.)-uEnc.zw)/uEnc.xy*.5+.5; vec3 c=aLin(texture(uFoto,uv).rgb);
+  if(uSim>.5){
+    vec3 A=ambiente(vP,n), e=A*.05+1e-4, N=topar(A*clamp((E+e)/(E0+e),0.,1.)+directa(vP,n,vec3(0.,1.,0.),0.,S)), R=deRejilla(uVol0,vP,n);
+    c=altas(c*N/(R+.02*lumi(R)+1e-3));
+  } else { vec3 e=ambiente(vP,n)*.05+1e-4; c*=clamp((E+e)/(E0+e),0.,1.); }
   if(vP.y<.03&&n.y>.8) c*=pie(vP,true);
   oC=vec4(aSRGB(c),1.);
 }`;
-const FRAG_VIDRIO = /* glsl */ `precision highp float; out vec4 oC; uniform sampler2D uFoto; uniform vec4 uEnc; uniform vec2 uRes;
-void main(){ vec2 uv=((gl_FragCoord.xy/uRes*2.-1.)-uEnc.zw)/uEnc.xy*.5+.5; oC=vec4(texture(uFoto,uv).rgb,1.); }`;
+// lo que se ve por las ventanas y puertas de la foto. uFuera: cómo está ahora la calle
+const FRAG_VIDRIO = /* glsl */ `precision highp float; out vec4 oC; uniform sampler2D uFoto; uniform vec4 uEnc; uniform vec2 uRes; uniform vec4 uFuera;
+void main(){ vec2 uv=((gl_FragCoord.xy/uRes*2.-1.)-uEnc.zw)/uEnc.xy*.5+.5; vec3 c=texture(uFoto,uv).rgb; if(uFuera.w>.5){ c=mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c))*uFuera.rgb; c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); } oC=vec4(c,1.); }`;
 // sombra del objeto suelto (miniaturas)
 const FRAG_SUELTA =
   COMUN +
@@ -176,14 +192,6 @@ void main(){ vec3 E,E0,S; luz(vP,vec3(0.,1.,0.),vec3(0.,1.,0.),0.,E,E0,S); float
 
 const VERT_PANT = /* glsl */ `in vec3 position; out vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`;
 
-const azarDe = s => () => {
-  let t = (s += 0x6d2b79f5);
-  t = Math.imul(t ^ (t >>> 15), t | 1);
-  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-const lum = c => c[0] * 0.3 + c[1] * 0.55 + c[2] * 0.15;
-const CIELO = [0.93, 0.97, 1.0];
 const HALTON = [
   [0, 0],
   [0.5, 0.333],
@@ -203,205 +211,7 @@ const HALTON = [
   [0.9375, 0.259],
 ];
 
-// ---------- cálculo de la luz que rebota ----------
-class Luz {
-  constructor(sup, ventanas, caja, n, ve = () => true) {
-    this.caja = caja;
-    this.n = n;
-    this.sup = sup;
-    this.ven = ventanas;
-    this.areaVen = ventanas.reduce((s, v) => s + v.w * v.h, 0); // cada una: esquina p, direcciones u y v, normal n, ancho w y alto h
-    const en = (v, a, b) => [0, 1, 2].map(k => v.p[k] + v.u[k] * a * v.w + v.v[k] * b * v.h);
-    this.en = en;
-    const fluz = (p, n, q, m, A, ven) => {
-      const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]],
-        r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 1e-5,
-        r = Math.sqrt(r2),
-        cr = (d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / r,
-        ce = -(d[0] * m[0] + d[1] * m[1] + d[2] * m[2]) / r;
-      if (cr <= 0 || ce <= 0) return 0;
-      let f = (A * cr * ce) / (Math.PI * r2 + A);
-      if (ven) {
-        const t = Math.max(0, Math.min(1, (d[1] / r + 0.25) / 0.7));
-        f *= 0.55 + 0.65 * t * t * (3 - 2 * t);
-      }
-      return f;
-    };
-    this.fluz = fluz;
-    const N = sup.length,
-      dir = sup.map(s => {
-        let e = 0;
-        for (const v of this.ven)
-          for (let i = 0; i < 3; i++)
-            for (let j = 0; j < 3; j++) {
-              const q = en(v, (i + 0.5) / 3, (j + 0.5) / 3),
-                f = fluz(s.p, s.n, q, v.n, (v.w * v.h) / 9, 1);
-              if (f && ve(s.p, q)) e += f;
-            }
-        return e;
-      });
-    const F = new Float32Array(N * N);
-    for (let i = 0; i < N; i++)
-      for (let j = 0; j < N; j++)
-        if (i !== j) {
-          const f = fluz(sup[i].p, sup[i].n, sup[j].p, sup[j].n, sup[j].a);
-          if (f && ve(sup[i].p, sup[j].p)) F[i * N + j] = f;
-        }
-    let B = sup.map((s, i) => s.c.map((c, k) => c * dir[i] * CIELO[k]));
-    const B1 = B;
-    let Et = null;
-    for (let it = 0; it < 4; it++) {
-      Et = sup.map((s, i) => {
-        const e = [dir[i] * CIELO[0], dir[i] * CIELO[1], dir[i] * CIELO[2]];
-        for (let j = 0; j < N; j++) {
-          const f = F[i * N + j];
-          if (f) {
-            e[0] += f * B[j][0];
-            e[1] += f * B[j][1];
-            e[2] += f * B[j][2];
-          }
-        }
-        return e;
-      });
-      B = sup.map((s, i) => s.c.map((c, k) => c * Et[i][k]));
-    }
-    this.B = B;
-    this.E = Et;
-    this.pot = sup.map((s, i) => lum(B[i]) * s.a);
-    this.total = this.pot.reduce((a, b) => a + b, 0);
-    this.acu = [];
-    let a = 0;
-    for (const p of this.pot) this.acu.push((a += p));
-    const cara = t => {
-      const l = sup.map((s, i) => [s, i]).filter(([s]) => t(s));
-      const m = [0, 0, 0];
-      for (const [, i] of l) for (let k = 0; k < 3; k++) m[k] += B[i][k] / l.length;
-      return m;
-    };
-    this.caras = [
-      cara(s => s.n[0] > 0.5),
-      cara(s => s.n[0] < -0.5),
-      cara(s => s.n[1] > 0.5),
-      cara(s => s.n[1] < -0.5),
-      cara(s => s.n[2] > 0.5),
-      cara(s => s.n[2] < -0.5),
-    ];
-  }
-  // luz que llega a una rejilla de puntos, en las seis direcciones de los ejes, con el piso vacío
-  volumen(dentro, ve, niveles) {
-    const [W, H, D] = this.caja,
-      nx = Math.max(3, Math.round(W / 0.45)),
-      nz = Math.max(3, Math.round(D / 0.45)),
-      v = new Float32Array(nx * nz * niveles * 6 * 4),
-      en = (i, k, j, d) => ((d * niveles + j) * nz + k) * nx * 4 + i * 4,
-      hecho = new Uint8Array(nx * nz),
-      focos = this.sup.map((s, i) => ({ p: s.p, n: s.n, a: s.a, c: this.B[i] }));
-    for (const w of this.ven)
-      for (let i = 0; i < 4; i++)
-        for (let j = 0; j < 4; j++)
-          focos.push({
-            p: this.en(w, (i + 0.5) / 4, (j + 0.5) / 4),
-            n: w.n,
-            a: (w.w * w.h) / 16,
-            c: CIELO,
-            cielo: true,
-          });
-    for (let k = 0; k < nz; k++)
-      for (let i = 0; i < nx; i++) {
-        const x = ((i + 0.5) / nx) * W,
-          z = ((k + 0.5) / nz) * D;
-        if (!dentro(x, z)) continue;
-        hecho[k * nx + i] = 1;
-        for (const f of focos) {
-          if (!ve([x, 1, z], f.p)) continue;
-          for (let j = 0; j < niveles; j++) {
-            const d = [f.p[0] - x, f.p[1] - ((j + 0.5) / niveles) * H, f.p[2] - z],
-              r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 1e-5,
-              r = Math.sqrt(r2),
-              ce = -(d[0] * f.n[0] + d[1] * f.n[1] + d[2] * f.n[2]) / r;
-            if (ce <= 0) continue;
-            let g = (f.a * ce) / (Math.PI * r2 + f.a) / r;
-            if (f.cielo) {
-              const t = Math.max(0, Math.min(1, (d[1] / r + 0.25) / 0.7));
-              g *= 0.55 + 0.65 * t * t * (3 - 2 * t);
-            }
-            for (let e = 0; e < 3; e++) {
-              const q = en(i, k, j, d[e] > 0 ? e * 2 : e * 2 + 1),
-                m = g * Math.abs(d[e]);
-              v[q] += m * f.c[0];
-              v[q + 1] += m * f.c[1];
-              v[q + 2] += m * f.c[2];
-            }
-          }
-        }
-      }
-    // los puntos de fuera copian a sus vecinos, para que no se cuele oscuridad por las paredes
-    for (let vuelta = 0; vuelta < nx + nz && hecho.includes(0); vuelta++) {
-      const nuevos = [];
-      for (let k = 0; k < nz; k++)
-        for (let i = 0; i < nx; i++) {
-          if (hecho[k * nx + i]) continue;
-          const l = [
-            [i - 1, k],
-            [i + 1, k],
-            [i, k - 1],
-            [i, k + 1],
-            [i - 1, k - 1],
-            [i + 1, k - 1],
-            [i - 1, k + 1],
-            [i + 1, k + 1],
-          ].filter(([a, b]) => a >= 0 && b >= 0 && a < nx && b < nz && hecho[b * nx + a]);
-          if (!l.length) continue;
-          nuevos.push(k * nx + i);
-          for (let q = 0; q < niveles * 6; q++)
-            for (let e = 0; e < 3; e++)
-              v[(q * nz + k) * nx * 4 + i * 4 + e] =
-                l.reduce((t, [a, b]) => t + v[(q * nz + b) * nx * 4 + a * 4 + e], 0) / l.length;
-        }
-      for (const n of nuevos) hecho[n] = 1;
-    }
-    const t = new THREE.Data3DTexture(Uint16Array.from(v, THREE.DataUtils.toHalfFloat), nx, nz, niveles * 6);
-    t.format = THREE.RGBAFormat;
-    t.type = THREE.HalfFloatType;
-    t.minFilter = t.magFilter = THREE.LinearFilter;
-    t.unpackAlignment = 1;
-    t.needsUpdate = true;
-    return t;
-  }
-  // un lote de luces repartidas de forma estratificada
-  lote(k) {
-    const R = azarDe(k * 7919 + 17),
-      P = [],
-      N = [],
-      C = [],
-      nv = this.ven.length ? Math.round(this.n * 0.375) : 0,
-      ns = this.n - nv;
-    for (let i = 0; i < nv; i++) {
-      // sobre las ventanas, según su tamaño
-      let a = ((i + (k ? R() : 0.5)) / nv) * this.areaVen,
-        j = 0;
-      while (j < this.ven.length - 1 && a > this.ven[j].w * this.ven[j].h) a -= this.ven[j].w * this.ven[j++].h;
-      const v = this.ven[j],
-        q = this.en(v, Math.min(1, a / (v.w * v.h)), (i * 0.618 + (k ? R() : 0.5)) % 1);
-      P.push(...q.map((x, e) => x + v.n[e] * 0.01), this.areaVen / nv);
-      N.push(...v.n, 1);
-      C.push(...CIELO);
-    }
-    for (let i = 0; i < ns; i++) {
-      const u = ((i + (k ? R() : 0.5)) / ns) * this.total;
-      let j = this.acu.findIndex(a => a >= u);
-      if (j < 0) j = this.sup.length - 1;
-      const s = this.sup[j],
-        a = (R() - 0.5) * s.du,
-        b = (R() - 0.5) * s.dv,
-        B = this.B[j];
-      P.push(...[0, 1, 2].map(q => s.p[q] + s.u[q] * a + s.v[q] * b + s.n[q] * 0.01), this.total / ns / lum(B));
-      N.push(...s.n, 0);
-      C.push(...B);
-    }
-    return { P, N, C };
-  }
-}
+const NIVELES = 5; // alturas de la rejilla de luz
 
 export class Motor {
   constructor(lienzo) {
@@ -422,8 +232,10 @@ export class Motor {
     r.info.autoReset = true;
     this.movil = matchMedia('(pointer:coarse)').matches || Math.min(screen.width, screen.height) < 700;
     this.LUCES = this.movil ? 16 : 24;
-    this.LADO = this.movil ? 4 : 5;
-    this.TAM = this.movil ? 448 : 512;
+    this.SOMBRAS = this.movil ? 9 : 12; // lámparas con sombra propia
+    this.FOCOS = this.movil ? 14 : 20;
+    this.LADO = this.movil ? 5 : 6;
+    this.TAM = this.movil ? 384 : 448;
     this.lotes = this.movil ? 16 : 20;
     this.flotante = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
     this.cam = new THREE.Camera();
@@ -447,6 +259,7 @@ export class Motor {
     this.expoBase = this._expoBase();
     this.relleno = (0.1 * 0.74) / this.expoBase;
     this.U.uMedia.value = 0.8 / this.expoBase;
+    this.ponLuz(null);
   }
 
   _recursos() {
@@ -473,9 +286,22 @@ export class Motor {
       });
     this.rtP = [pie(), pie(), pie()];
     this.U = {
-      uLP: { value: new Float32Array(this.LUCES * 4) },
-      uLN: { value: new Float32Array(this.LUCES * 4) },
+      uLP: { value: new Float32Array((this.LUCES + this.SOMBRAS) * 4) },
+      uLN: { value: new Float32Array((this.LUCES + this.SOMBRAS) * 4) },
       uLC: { value: new Float32Array(this.LUCES * 3) },
+      uNF: { value: 0 },
+      uFP: { value: new Float32Array(this.FOCOS * 4) },
+      uFN: { value: new Float32Array(this.FOCOS * 4) },
+      uFC: { value: new Float32Array(this.FOCOS * 4) },
+      uSol: { value: new THREE.Vector4() },
+      uSolC: { value: new THREE.Vector3() },
+      uSolM: { value: new THREE.Matrix4() },
+      uSolS: { value: null },
+      uTope: { value: 0 },
+      uSim: { value: 0 },
+      uFuera: { value: new THREE.Vector4(1, 1, 1, 0) },
+      uBrillo: { value: 0.4 },
+      uMaq: { value: new THREE.Vector4() },
       uSom: { value: z },
       uZ: { value: new THREE.Vector2((far + near) / (far - near), (-2 * far * near) / (far - near)) },
       uTan: { value: tan },
@@ -490,7 +316,6 @@ export class Motor {
       ...this._uVentanas(LOFT.ventanas),
       uCielo: { value: new THREE.Vector3(...CIELO) },
       uDirecta: { value: 0 },
-      uRelleno: { value: 0 },
       uMedia: { value: 1 },
       uPaso: { value: 0 },
       uVP: { value: new THREE.Matrix4() },
@@ -503,11 +328,18 @@ export class Motor {
       uEnc: { value: new THREE.Vector4(1, 1, 0, 0) },
       uRes: { value: new THREE.Vector2(1, 1) },
     };
-    const def = { LUCES: this.LUCES, LADO: this.LADO, VENTANAS: Math.max(1, LOFT.ventanas.length) };
-    if (!LOFT.convexo) {
-      def.NIVELES = '5.';
-      this.U.uVol = { value: this.luzLoft.volumen(enSala, seVen, 5) };
-    }
+    const def = {
+      LUCES: this.LUCES,
+      TODAS: this.LUCES + this.SOMBRAS,
+      FOCOS: this.FOCOS,
+      LADO: this.LADO,
+      VENTANAS: Math.max(1, LOFT.ventanas.length),
+      NIVELES: NIVELES.toFixed(1),
+    };
+    this.vol0 = this._volumen(this.luzLoft.volumen(enSala, NIVELES));
+    this.U.uVol = { value: this.vol0 };
+    this.U.uVol0 = { value: this.vol0 };
+    this._mapaSol(4);
     const mat = (frag, extra = {}, u = {}) =>
       new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3,
@@ -546,9 +378,17 @@ export class Motor {
       },
       vertexShader:
         'precision highp float; in vec3 position; in vec4 aMat; flat out float k; uniform mat4 modelMatrix; uniform vec3 uP,uN; uniform vec2 uZ; uniform float uTan; void main(){ k=aMat.x; vec3 q=(modelMatrix*vec4(position,1.)).xyz-uP, U=abs(uN.y)>.9?vec3(0.,0.,1.):vec3(0.,1.,0.), R=normalize(cross(U,uN)), B=cross(uN,R); float z=dot(q,uN); gl_Position=vec4(dot(q,R)/uTan,dot(q,B)/uTan,uZ.x*z+uZ.y,z); }',
-      // el vidrio no da sombra y el visillo, la mitad
+      // el vidrio y las pantallas de las lámparas no dan sombra; el visillo, la mitad
       fragmentShader:
-        'precision highp float; flat in float k; out vec4 o; void main(){ if((k>16.5&&k<17.5)||(k>15.5&&k<16.5&&mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)<.5)) discard; o=vec4(1.); }',
+        'precision highp float; flat in float k; out vec4 o; void main(){ if((k>16.5&&k<17.5)||(k>5.5&&k<6.5)||(k>15.5&&k<16.5&&mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)<.5)) discard; o=vec4(1.); }',
+    });
+    this.mSombraSol = new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      side: THREE.DoubleSide,
+      uniforms: { uSolM: this.U.uSolM },
+      vertexShader:
+        'precision highp float; in vec3 position; in vec4 aMat; flat out float k; uniform mat4 modelMatrix; uniform mat4 uSolM; void main(){ k=aMat.x; gl_Position=uSolM*modelMatrix*vec4(position,1.); }',
+      fragmentShader: this.mSombra.fragmentShader,
     });
     // huella de contacto con el suelo: qué hay justo encima de cada punto
     this.mPie = new THREE.RawShaderMaterial({
@@ -594,7 +434,7 @@ export class Motor {
       glslVersion: THREE.GLSL3,
       depthTest: false,
       depthWrite: false,
-      uniforms: { uFoto: this.U.uFoto, uEnc: this.U.uEnc, uRes: this.U.uRes },
+      uniforms: { uFoto: this.U.uFoto, uEnc: this.U.uEnc, uRes: this.U.uRes, uFuera: this.U.uFuera },
       vertexShader: 'precision highp float;' + VERT_PANT,
       fragmentShader: FRAG_VIDRIO,
     });
@@ -602,6 +442,28 @@ export class Motor {
     q.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.pant = this._malla(q, this.mCopia);
     this.escP.add(this.pant);
+  }
+  _volumen({ nx, nz, n, v }) {
+    const t = new THREE.Data3DTexture(Uint16Array.from(v, THREE.DataUtils.toHalfFloat), nx, nz, n);
+    t.format = THREE.RGBAFormat;
+    t.type = THREE.HalfFloatType;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.unpackAlignment = 1;
+    t.needsUpdate = true;
+    return t;
+  }
+  // sombra del sol: el piso entero visto desde él. Se hace grande la primera vez que hace falta
+  _mapaSol(n) {
+    if (this.rtSol?.width === n) return;
+    this.rtSol?.dispose();
+    const z = new THREE.DepthTexture(n, n, THREE.UnsignedIntType);
+    z.compareFunction = THREE.LessEqualCompare;
+    z.minFilter = z.magFilter = THREE.LinearFilter;
+    this.rtSol = new THREE.WebGLRenderTarget(n, n, { depthTexture: z, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); // prettier-ignore
+    this.r.setRenderTarget(this.rtSol);
+    this.r.clear(true, true, false);
+    this.r.setRenderTarget(null);
+    this.U.uSolS.value = z;
   }
   // el shader recibe siempre el mismo número de ventanas; si sobran, van con tamaño cero
   _uVentanas(l) {
@@ -665,7 +527,7 @@ export class Motor {
   _expoBase() {
     const L = this.luzLoft,
       e = L.sup
-        .map((s, i) => (s.tipo === 'pared' || s.tipo === 'techo' ? lum(L.B[i]) : 0))
+        .map((s, i) => (s.tipo === 'pared' || s.tipo === 'techo' ? lum(L.de(i)) : 0))
         .filter(Boolean)
         .sort((a, b) => a - b);
     const m = e[(e.length * 0.6) | 0];
@@ -795,7 +657,7 @@ export class Motor {
       if (u < 0.02 || u > 0.98 || w < 0.02 || w > 0.98 || tapa(s.p)) return;
       const j = ((w * f.peq.height) | 0) * f.peq.width + ((u * f.peq.width) | 0),
         px = f.peq.data;
-      for (let k = 0; k < 3; k++) r[k].push(lin(px[j * 4 + k]) / L.B[i][k]);
+      for (let k = 0; k < 3; k++) r[k].push(lin(px[j * 4 + k]) / L.neutra.B[i * 3 + k]);
       sitio.push([s.p[0], s.p[2], Math.log((r[0].at(-1) + r[1].at(-1) + r[2].at(-1)) / 3 + 1e-3)]);
     });
     if (sitio.length < 6) return { expo: [this.expoBase, this.expoBase, this.expoBase], pend: [0, 0, 0, 0] };
@@ -902,11 +764,94 @@ export class Motor {
     if (sombra) this.sucioSombra = true;
   }
 
+  // ---------- qué luz hay ----------
+  // null: la de día, sin hora. Si no, lo que devuelve «situacion» en luces.js, en lux
+  ponLuz(e) {
+    const L = this.luzLoft,
+      U = this.U,
+      m0 = (this.m0 ||= L.media(L.neutra)),
+      maqueta = LOFT.convexo ? 0 : 0.5;
+    this.focos = [];
+    this.solar = null;
+    if (!e) {
+      L.usa(L.neutra);
+      U.uVol.value = this.vol0;
+      U.uNF.value = U.uSol.value.w = U.uTope.value = U.uSim.value = U.uFuera.value.w = 0;
+      U.uBrillo.value = 0.5;
+      this.maq = [this.relleno, 0.62, maqueta];
+      this.lux = null;
+    } else {
+      const r = { ven: e.ven, B: e.r.B.slice(), E: e.r.E.slice() },
+        lux = Math.max(0.02, L.media(r)),
+        // el ojo se adapta, pero no del todo: con poca luz se ve más oscuro
+        b = 1.1 / (1 + (18 / lux) ** 0.7),
+        // y se hace al color: una bombilla cálida se ve cálida, no naranja. A un color vivo no llega a hacerse
+        t = L.tono(r),
+        g = L.tono(L.neutra).map((v, i) => (v / Math.max(0.3, Math.min(1.7, t[i]))) ** 0.6),
+        k = g.map(v => ((1.35 * b * m0) / lux / lum(g.map((v, i) => v * t[i]))) * v);
+      this.lux = lux;
+      for (const l of [r.B, r.E]) for (let i = 0; i < l.length; i++) l[i] *= k[i % 3];
+      r.ven = r.ven.map(c => c.map((v, i) => v * k[i]));
+      L.usa(r);
+      this.vol1?.dispose();
+      this.vol1 = this._volumen(L.volumen(enSala, NIVELES));
+      U.uVol.value = this.vol1;
+      U.uTope.value = 0.3 / m0;
+      U.uSim.value = 1;
+      U.uBrillo.value = 1.9 - 1.3 * Math.min(1, b);
+      this.maq = [this.relleno * b * 0.45, 0.2, maqueta ? 0.4 : 0.12];
+      // la calle, vista desde dentro con los ojos hechos a esta luz
+      const f = Math.min(1, (e.calle * b * 1.2) / lux) / (1 + (60 / e.calle) ** 0.7);
+      U.uFuera.value.set(...e.tinte.map((v, i) => (v * f * g[i]) / lum(g)), 1);
+      if (e.sol && e.ven.some((_, i) => !e.tapa([-L.ven[i].n[0], -L.ven[i].n[2]]))) {
+        this._mapaSol(this.movil ? 1536 : 2048);
+        this.solar = e.dir;
+        U.uSol.value.set(...e.dir, 1);
+        U.uSolC.value.set(...e.sol.map((v, i) => v * k[i]));
+      } else U.uSol.value.w = 0;
+      this.kLuz = k;
+      this.ponFocos(e.focos);
+    }
+    U.uCara.value = L.caras.map(c => new THREE.Vector3(...c));
+    U.uCielo.value.set(...L.fuera);
+    this.lote0 = null;
+    this.s0 = false;
+    this.tocar(true);
+  }
+
+  // las lámparas encendidas. Mientras se arrastra una basta con esto: su luz directa va con ella y los rebotes, al soltarla
+  ponFocos(l) {
+    if (!this.lux) return;
+    const U = this.U;
+    // primero las más potentes, que son las que se quedan con mapa de sombras
+    this.focos = [...l].sort((a, b) => b.lm - a.lm).slice(0, this.FOCOS);
+    this.focos.forEach((f, i) => {
+      const I = f.lm * INTENSIDAD[f.tipo](f);
+      U.uFN.value.set([...f.n, f.tipo === 'todo' ? -2 : f.tipo === 'cara' ? -1 : f.cos], i * 4);
+      U.uFC.value.set([...f.rgb.map((v, j) => v * I * this.kLuz[j]), i < this.SOMBRAS ? i : -1], i * 4);
+    });
+    U.uNF.value = this.focos.length;
+    this.s0 = false;
+    this.tocar(true);
+  }
+
   // ---------- pasadas ----------
   _luces(l) {
     this.U.uLP.value.set(l.P);
     this.U.uLN.value.set(l.N);
     this.U.uLC.value.set(l.C);
+  }
+  // las lámparas tienen tamaño: en cada pasada su luz sale de un punto distinto, y así la sombra tiene penumbra
+  _focos(l, k) {
+    const R = azarDe(k * 331 + 7),
+      U = this.U;
+    this.focos.forEach((f, i) => {
+      const q = f.p.map(v => v + (k ? (R() - 0.5) * 1.6 * f.r : 0));
+      U.uFP.value.set([...q, f.r ** 2 + 0.0004], i * 4);
+      if (i >= this.SOMBRAS) return;
+      l.P.push(...q, 0);
+      l.N.push(...f.n, 0);
+    });
   }
   _sombras(l, esc = this.escM) {
     const r = this.r,
@@ -918,7 +863,7 @@ export class Motor {
     rt.viewport.set(0, 0, n * this.LADO, n * this.LADO);
     r.setRenderTarget(rt);
     r.clear(true, true, false);
-    for (let i = 0; i < this.LUCES; i++) {
+    for (let i = 0; i < l.P.length / 4; i++) {
       u.uP.value.fromArray(l.P, i * 4);
       u.uN.value.fromArray(l.N, i * 4);
       rt.viewport.set((i % this.LADO) * n, ((i / this.LADO) | 0) * n, n, n);
@@ -926,6 +871,38 @@ export class Motor {
       r.render(esc, this.cam);
     }
     esc.overrideMaterial = null;
+  }
+  // el piso y los muebles vistos desde el sol; k mueve el sol un poco, que también tiene tamaño
+  _sombraSol(k) {
+    if (!this.solar) return;
+    const r = this.r,
+      R = azarDe(k * 77 + 3),
+      d = new THREE.Vector3(...this.solar),
+      x = new THREE.Vector3(0, 1, 0).cross(d).normalize(),
+      y = new THREE.Vector3().crossVectors(d, x);
+    if (k) d.addScaledVector(x, (R() - 0.5) * 0.011).addScaledVector(y, (R() - 0.5) * 0.011).normalize(); // prettier-ignore
+    const eje = [x, y, d].map(e => {
+      let a = 1e9,
+        b = -1e9;
+      for (const X of [-0.2, LOFT.W + 0.2])
+        for (const Y of [-0.1, LOFT.H + 0.1])
+          for (const Z of [-0.2, LOFT.D + 0.2]) {
+            const v = e.x * X + e.y * Y + e.z * Z;
+            a = Math.min(a, v);
+            b = Math.max(b, v);
+          }
+      return [e, 2 / (b - a), (a + b) / (b - a)];
+    });
+    eje[2] = [eje[2][0], -eje[2][1], -eje[2][2]]; // más cerca del sol, menos profundidad
+    this.U.uSolM.value.set(...eje.flatMap(([e, m, c]) => [e.x * m, e.y * m, e.z * m, -c]), 0, 0, 0, 1);
+    for (const o of Object.values(this.fijo)) o.m.visible = true;
+    r.setRenderTarget(this.rtSol);
+    r.clear(true, true, false);
+    for (const esc of [this.escF, this.escM]) {
+      esc.overrideMaterial = this.mSombraSol;
+      r.render(esc, this.cam);
+      esc.overrideMaterial = null;
+    }
   }
   _pies(esc = this.escM) {
     const r = this.r,
@@ -968,7 +945,7 @@ export class Motor {
     r.setClearColor(new THREE.Color(...v.fondo), 1);
     r.clear();
     const f = v.modo === 'foto' ? this.fotos[v.foto] : null;
-    U.uRelleno.value = f ? 0 : this.relleno;
+    U.uMaq.value.set(...(f ? [0, 0, 0] : this.maq), 0);
     if (f) {
       const q = [
         (v.caja[0] * w) / v.sw,
@@ -1027,9 +1004,14 @@ export class Motor {
     this.rtB = new THREE.WebGLRenderTarget(w, h, { ...o, type: THREE.HalfFloatType, depthBuffer: false });
   }
   _preparar(k) {
-    const l = k ? this.luzLoft.lote(k) : (this.lote0 ||= this.luzLoft.lote(0));
+    const l = k ? this.luzLoft.lote(k) : (this.lote0 ||= this.luzLoft.lote(0)),
+      t = { P: [...l.P], N: [...l.N] };
     this._luces(l);
-    this._sombras(l);
+    this._focos(t, k);
+    this.U.uLP.value.set(t.P);
+    this.U.uLN.value.set(t.N);
+    this._sombras(t);
+    this._sombraSol(k);
   }
   // un fotograma; devuelve false cuando la imagen ya está acabada
   fotograma(v, w, h, vivo) {
@@ -1206,7 +1188,9 @@ export class Motor {
     );
     c.lookAt(2.5, alt / 2, 2.5);
     c.updateMatrixWorld();
-    const sv = { caja: U.uCaja.value.clone(), cara: U.uCara.value, pie: U.uPie.value };
+    const sv = { caja: U.uCaja.value.clone(), cara: U.uCara.value, nf: U.uNF.value, sol: U.uSol.value.w, brillo: U.uBrillo.value }; // prettier-ignore
+    U.uNF.value = U.uSol.value.w = 0;
+    U.uBrillo.value = 0.55;
     U.uCaja.value.set(5, 3.2, 5);
     U.uCara.value = L.caras.map(q => new THREE.Vector3(...q));
     U.uVP.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
@@ -1214,7 +1198,7 @@ export class Motor {
     U.uOrto.value.set(0, 1, 0, 0);
     U.uExpo.value.setScalar(3.3);
     U.uDirecta.value = 1;
-    U.uRelleno.value = 0;
+    U.uMaq.value.set(0, 0, 0, 0);
     this._pies(esc);
     const A = new THREE.WebGLRenderTarget(w, h),
       px = new Uint8Array(w * h * 4),
@@ -1255,6 +1239,9 @@ export class Motor {
     U.uCaja.value.copy(sv.caja);
     U.uCara.value = sv.cara;
     U.uDirecta.value = 0;
+    U.uNF.value = sv.nf;
+    U.uSol.value.w = sv.sol;
+    U.uBrillo.value = sv.brillo;
     r.setRenderTarget(null);
     this.tocar(true);
     return aLienzo(px, w, h);

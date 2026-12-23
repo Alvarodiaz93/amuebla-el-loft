@@ -191,6 +191,53 @@ export function acerca(it, x, z) {
     }
   return red(mejor);
 }
+// en una pared, lo que se cuelga de ella: el tramo libre más cercano a (x, z), sin tapar puertas ni ventanas
+function aPared(it, x, z) {
+  const { w, d, h, y } = it.p,
+    cand = [];
+  for (const p of LOFT.paredes) {
+    const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]),
+      u = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L],
+      t0 = (x - p.a[0]) * u[0] + (z - p.a[1]) * u[1],
+      s = (x - p.a[0]) * p.n[0] + (z - p.a[1]) * p.n[1],
+      m = w / 2 + 0.01;
+    if (s < -0.6 || L < 2 * m) continue;
+    let libres = [[0, L]];
+    for (const [a, b, y0, y1] of p.huecos)
+      if (y0 < y + h && y1 > y) libres = libres.flatMap(([c, e]) => [[c, Math.min(e, a)], [Math.max(c, b), e]]); // prettier-ignore
+    for (const [a, b] of libres) {
+      if (b - a < 2 * m) continue;
+      const t = Math.max(a + m, Math.min(b - m, t0));
+      cand.push([Math.hypot(t - t0, s), t, a + m, b - m, p, u]);
+    }
+  }
+  cand.sort((a, b) => a[0] - b[0]);
+  for (const [, t, a, b, p, u] of cand) {
+    const en = t => ({
+      giro: p.giro,
+      x: +(p.a[0] + u[0] * t + (p.n[0] * d) / 2).toFixed(3),
+      z: +(p.a[1] + u[1] * t + (p.n[1] * d) / 2).toFixed(3),
+    });
+    // si ahí estorba algo fijo (un mueble alto de cocina), el hueco de al lado
+    for (let k = 0; k < 40; k++)
+      for (const q of k ? [t + k * 0.05, t - k * 0.05] : [t]) {
+        if (q < a || q > b) continue;
+        const e = en(q);
+        if (cabe({ ...it, ...e })) return e;
+      }
+  }
+  return null;
+}
+// el sitio válido más cercano, según de qué vaya sujeto. Lo que cuelga del techo sube o baja con el que tenga encima
+export function coloca(it, x = it.x, z = it.z) {
+  const { cuelga } = TIPOS[it.tipo];
+  if (cuelga === 'pared') return aPared(it, x, z);
+  const q = acerca(it, x, z);
+  if (!q) return null;
+  const e = { x: q[0], z: q[1] };
+  if (cuelga === 'techo') e.p = { ...it.p, y: Math.max(0, +(techoSobre({ ...it, ...e }) - it.p.h).toFixed(3)) };
+  return e;
+}
 // altura del techo sobre la planta de un mueble: la del techo más bajo que tenga encima
 export function techoSobre(it) {
   const a = envuelve({ ...it, p: { ...it.p, y: 0 } }),

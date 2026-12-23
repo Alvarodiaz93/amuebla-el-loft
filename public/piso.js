@@ -1,7 +1,7 @@
 // Convierte la descripción de un piso (piso/plano.js) en lo que necesita la app: límites, obstáculos,
 // paredes donde apoyar muebles, superficies que reflejan luz y la geometría de la maqueta.
 // Aquí no hay medidas de ningún piso concreto. Sirve cualquier contorno, también en L o con paredes oblicuas.
-import { Malla, K, T, RY, mul, lineal } from './malla.js';
+import { Malla, K, ID, T, RY, mul, lineal } from './malla.js';
 import { PLANO } from './piso/plano.js';
 
 const MURO = 0.16,
@@ -290,6 +290,8 @@ export const LOFT = {
       n: w.n,
       giro: w.giro,
       oblicua: !cerca(w.n[0], 0) && !cerca(w.n[1], 0),
+      // puertas y ventanas que tiene: desde, hasta, de qué altura a qué altura
+      huecos: w.huecos.map(h => [h.a - t0, h.b - t0, h.y0 || 0, h.y1 ?? h.alto]),
     })),
   ),
   // zonas que deben quedar libres
@@ -527,10 +529,14 @@ export function geometriaFija() {
           const hoja = mat(h.color || '#e9e6df', K.laca, 0.2),
             z = gr > 0.12 ? -0.1 : -0.07,
             tir = h.bisagra === 'b' ? h.a + 0.07 : h.b - 0.19;
-          // la corredera se guarda dentro del tabique: queda el hueco abierto
+          // la corredera se guarda dentro del tabique: queda el hueco abierto. La que en las fotos sale abierta
+          // solo se dibuja en el plano y la maqueta
           if (h.abre !== 'corredera') {
-            g.caja(h.a, h.b, 0, h.alto, z, z + 0.045, hoja, 0.003);
-            g.caja(tir, tir + 0.12, 1.0, 1.025, z + 0.045, z + 0.08, INOX, 0.004);
+            const q = h.enFotos === 'abierta' ? marco : g;
+            q.con(q === g ? ID : w.M, () => {
+              q.caja(h.a, h.b, 0, h.alto, z, z + 0.045, hoja, 0.003);
+              q.caja(tir, tir + 0.12, 1.0, 1.025, z + 0.045, z + 0.08, INOX, 0.004);
+            });
           }
           for (const [a, b, y0, y1] of [
             [h.a - 0.065, h.a, 0, h.alto + 0.065],
