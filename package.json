@@ -1,0 +1,16 @@
+{
+  "name": "amuebla-el-loft",
+  "private": true,
+  "type": "module",
+  "description": "Amuebla un loft en 3D, en plano y sobre fotos reales del piso",
+  "scripts": {
+    "start": "npx --yes serve public",
+    "test": "node --test",
+    "fotos": "node herramientas/fotos.mjs",
+    "encajar": "node herramientas/encajar.mjs"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "sharp": "^0.35.6"
+  }
+}

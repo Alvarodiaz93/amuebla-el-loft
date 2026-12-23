@@ -1,0 +1,123 @@
+"""Pruebas en un navegador de verdad: arrastres con el dedo y con el ratón, gestos, guardar y compartir.
+
+    pip install playwright && playwright install chromium
+    python3 pruebas/navegador.py              todo
+    python3 pruebas/navegador.py --rapido     sin la matriz completa de arrastres
+    python3 pruebas/navegador.py --url https://…   contra la web ya desplegada
+"""
+import argparse, functools, http.server, os, pathlib, sys, threading, time
+from playwright.sync_api import sync_playwright
+
+RAIZ = pathlib.Path(__file__).resolve().parent.parent
+TIPOS = 'armario cama sofa mesa silla escritorio estanteria comoda tv mesita alfombra lampara planta otro'.split()
+BANDERAS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox']
+N = 'loft.D().muebles.length'
+# dónde está en pantalla el mueble elegido (o el último) y cómo está la vista
+CAJA = """() => { const m = loft.D().muebles.find(m => m.id === loft.E.sel) || loft.D().muebles.at(-1), q = loft.enPantalla(m, loft.vista()), r = document.querySelector('#lienzo').getBoundingClientRect();
+  return { q: q && [q[0] + r.left, q[1] + r.top, q[2] + r.left, q[3] + r.top], x: m.x, z: m.z, g: m.giro, r: [r.left, r.top, r.right, r.bottom], cam: JSON.stringify([loft.Z, loft.ZF]) }; }"""
+# altura de la pantalla en la que, a la izquierda, no hay ningún mueble bajo el dedo
+LIBRE = """() => { const r = document.querySelector('#lienzo').getBoundingClientRect(); for (let y = r.height - 30; y > 80; y -= 20) if (!loft.tocado(40 - r.left, y, true)) return y + r.top; }"""
+bien, mal = 0, []
+
+
+def ver(nombre, ok, detalle=''):
+    global bien
+    if ok: bien += 1
+    else: mal.append(f'{nombre}  {detalle}')
+    print(('  ok   ' if ok else '  MAL  ') + nombre, '' if ok else detalle)
+
+
+def abrir(b, url, w, h, dedo, contexto=None):
+    c = contexto or b.new_context(viewport=dict(width=w, height=h), has_touch=dedo, is_mobile=dedo)
+    p = c.new_page(); p.errores = []
+    p.on('pageerror', lambda e: p.errores.append(str(e)))
+    p.goto(url); p.wait_for_function('window.loft', timeout=90000)
+    p.evaluate('loft.motor.fotograma = () => false')  # aquí se prueba el manejo, no la imagen: sin dibujar va mucho más rápido
+    return p
+
+
+def dedo(p, a, b, pasos=9, fin='touchEnd'):
+    cdp = p.context.new_cdp_session(p); punto = lambda x, y: [dict(x=x, y=y, radiusX=11, radiusY=11, force=1, id=1)]
+    cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=punto(*a))); time.sleep(.03)
+    for i in range(1, pasos + 1):
+        cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=punto(a[0] + (b[0] - a[0]) * i / pasos, a[1] + (b[1] - a[1]) * i / pasos))); time.sleep(.02)
+    cdp.send('Input.dispatchTouchEvent', dict(type=fin, touchPoints=[])); time.sleep(.08); cdp.detach()
+
+
+def pellizco(p, a, b, c, d, pasos=8):
+    cdp = p.context.new_cdp_session(p); puntos = lambda u, v: [dict(x=u[0], y=u[1], id=1), dict(x=v[0], y=v[1], id=2)]
+    cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=puntos(a, b)[:1])); cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=puntos(a, b)))
+    for i in range(1, pasos + 1):
+        m = lambda u, v: (u[0] + (v[0] - u[0]) * i / pasos, u[1] + (v[1] - u[1]) * i / pasos); cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=puntos(m(a, c), m(b, d)))); time.sleep(.02)
+    cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[])); time.sleep(.1); cdp.detach()
+
+
+def raton(p, a, b, pasos=9):
+    p.mouse.move(*a); p.mouse.down()
+    for i in range(1, pasos + 1): p.mouse.move(a[0] + (b[0] - a[0]) * i / pasos, a[1] + (b[1] - a[1]) * i / pasos)
+    p.mouse.up(); time.sleep(.05)
+
+
+def arrastres(b, url, w, h, tactil):
+    """Cada tipo de mueble, en cada vista, recién añadido y sin elegir: tiene que moverse él y no la cámara."""
+    p = abrir(b, url, w, h, tactil); toca = p.tap if tactil else p.click; fallos, n = [], 0
+    for v in p.evaluate("[...document.querySelectorAll('#modos button:not([hidden])')].map(b => b.dataset.m)"):
+        toca(f'[data-m="{v}"]')
+        for t in TIPOS:
+            for suelto in (False, True):
+                p.evaluate("() => { loft.elegir(null); loft.D().muebles.length = 0; loft.motor.vaciar(); document.querySelector('#pista').innerHTML = ''; }")
+                if p.locator('#bAdd').is_visible(): toca('#bAdd')
+                toca(f'[data-nuevo={t}]'); time.sleep(.05)
+                if suelto: toca('#fX'); time.sleep(.05)
+                n += 1; A = p.evaluate(CAJA); q, r = A['q'], A['r']; vis = q and [max(q[0], r[0]), max(q[1], r[1] + 64), min(q[2], r[2]), min(q[3], r[3])]
+                if not vis or vis[2] - vis[0] < 8 or vis[3] - vis[1] < 8: fallos.append((v, t, 'aparece fuera de la vista')); continue
+                a = ((vis[0] + vis[2]) / 2, (vis[1] + vis[3]) / 2); d = (70 if a[0] < (r[0] + r[2]) / 2 else -70, 55 if a[1] < (r[1] + r[3]) / 2 else -55)
+                (dedo if tactil else raton)(p, a, (a[0] + d[0], a[1] + d[1])); B = p.evaluate(CAJA); m = ((A['x'] - B['x']) ** 2 + (A['z'] - B['z']) ** 2) ** .5
+                if m < .2 or A['cam'] != B['cam']: fallos.append((v, t, 'sin elegir' if suelto else 'elegido', f'se mueve {m:.2f} m', 'y se mueve la cámara' if A['cam'] != B['cam'] else ''))
+    ver(f'{n} arrastres con {"el dedo" if tactil else "el ratón"} a {w}x{h}', not fallos and not p.errores, f'{len(fallos)} fallan: {fallos[:6]} {p.errores[:2]}'); p.context.close()
+
+
+def movil(b, url):
+    p = abrir(b, url, 390, 760, True); ejemplos = p.locator('#pie [data-ej]').count() > 0
+    ver('abre con el loft vacío', p.evaluate(N) == 0 and 'vacío' in p.inner_text('#pieT'))
+    p.tap('#bAdd'); p.tap('[data-nuevo=sofa]'); ver('añadir', p.evaluate(N) == 1 and p.locator('#ficha').is_visible() and p.locator('#cat').is_hidden())
+    A = p.evaluate(CAJA); p.tap('[data-a=girar]'); B = p.evaluate(CAJA); ver('girar', (B['g'] - A['g']) % 360 == 90)
+    p.tap('#deshacer'); ver('deshacer', p.evaluate(CAJA)['g'] == A['g']); p.tap('#rehacer'); ver('rehacer', p.evaluate(CAJA)['g'] == B['g'])
+    p.tap('[data-a=copiar]'); ver('duplicar', p.evaluate(N) == 2); p.tap('[data-a=quitar]'); ver('quitar', p.evaluate(N) == 1); p.tap('#deshacer')
+    p.evaluate('loft.elegir(loft.D().muebles[0].id)'); q = p.evaluate(CAJA)['q']; c = ((q[0] + q[2]) / 2, (q[1] + q[3]) / 2)
+    dedo(p, c, (c[0] + 60, c[1] + 60), fin='touchCancel'); time.sleep(.2); ver('si el sistema corta el arrastre, propone tocar el suelo', 'Toca el suelo' in p.inner_text('#pista'))
+    p.evaluate('loft.elegir(null)'); z0 = p.evaluate("({...loft.Z['3d']})"); y = p.evaluate(LIBRE); dedo(p, (40, y), (140, y)); z1 = p.evaluate("({...loft.Z['3d']})"); ver('un dedo gira la vista', abs(z0['az'] - z1['az']) > .3)
+    pellizco(p, (150, 400), (240, 400), (100, 400), (290, 400)); z2 = p.evaluate("({...loft.Z['3d']})"); ver('dos dedos amplían', z2['k'] > z1['k'] * 1.5); p.tap('#todo'); ver('«Ver entero» vuelve al principio', abs(p.evaluate("loft.Z['3d'].k") - 1) < .01)
+    p.evaluate('loft.elegir(loft.D().muebles[0].id)'); p.tap('#bEditar'); p.fill('#c-w', '180'); p.dispatch_event('#c-w', 'change'); ver('cambiar una medida', abs(p.evaluate('loft.D().muebles[0].p.w') - 1.8) < 1e-6); p.tap('#bEditar'); p.tap('#fX')
+    p.tap('#bDis'); p.tap('#nVacio'); ver('nuevo diseño vacío', p.evaluate(N) == 0 and p.evaluate('loft.E.dis.length') == 2)
+    p.tap('#bDis'); p.tap('[data-nom]'); p.keyboard.type('Prueba ñ "x"'); p.keyboard.press('Enter'); time.sleep(.2); ver('cambiar el nombre', p.evaluate('loft.D().nombre') == 'Prueba ñ "x"'); p.tap('[data-dup]'); ver('duplicar un diseño', p.evaluate('loft.E.dis.length') == 3)
+    p.tap('#bDis'); p.tap('[data-bor]'); ver('borrar pide confirmar', p.evaluate('loft.E.dis.length') == 3); p.tap('[data-bor]'); ver('borrar', p.evaluate('loft.E.dis.length') == 2); p.tap('#dDis [data-x]')
+    antes = p.evaluate('JSON.stringify(loft.E.dis)'); p.reload(); p.wait_for_function('window.loft', timeout=90000); ver('todo sigue ahí al recargar', p.evaluate('JSON.stringify(loft.E.dis)') == antes); p.evaluate('loft.motor.fotograma = () => false')
+    if ejemplos: p.tap('#bDis'); p.tap('#bEj2'); time.sleep(.3)
+    else: p.evaluate("['cama','sofa','mesa'].forEach(t => loft.anadir(t))")
+    datos = 'JSON.stringify(loft.D().muebles.map(m => [m.tipo, m.x, m.z, m.giro, m.p]))'; mio, enlace = p.evaluate(datos), p.evaluate('loft.codificar(loft.D())'); ver('el enlace es corto', len(enlace) < 1800, len(enlace))
+    o = abrir(b, url + '#d=' + enlace, 390, 760, True); ver('otra persona abre el enlace y ve lo mismo', o.evaluate(datos) == mio and o.evaluate('loft.E.dis.length') == 1 and '#' not in o.url); o.goto('about:blank'); o.goto(url + '#d=' + enlace); o.wait_for_function('window.loft', timeout=90000); ver('abrirlo dos veces no lo repite', o.evaluate('loft.E.dis.length') == 1)
+    o.goto('about:blank'); o.goto(url + '#d=zXXXX'); o.wait_for_function('window.loft', timeout=90000); ver('un enlace roto avisa y no rompe nada', 'incompleto' in o.inner_text('#pista')); o.context.close(); ver('sin errores', not p.errores, p.errores[:3]); p.context.close()
+
+
+def ordenador(b, url):
+    p = abrir(b, url, 1280, 800, False); r = p.locator('[data-nuevo=silla]').bounding_box(); t = p.evaluate("(() => { const c = loft.centro, q = loft.pt(...c), r = document.querySelector('#lienzo').getBoundingClientRect(); return [q.x + r.left, q.y + r.top, ...c]; })()")
+    raton(p, (r['x'] + 60, r['y'] + 50), t[:2], 12); time.sleep(.2); A = p.evaluate(CAJA); ver('arrastrar del catálogo al loft', p.evaluate(N) == 1 and abs(A['x'] - t[2]) < .4 and abs(A['z'] - t[3]) < .4, A)
+    p.keyboard.press('ArrowRight'); p.keyboard.press('ArrowRight'); time.sleep(.5); B = p.evaluate(CAJA); ver('las flechas mueven', B['q'][0] > A['q'][0]); p.keyboard.press('r'); ver('R gira', p.evaluate(CAJA)['g'] != B['g'])
+    p.keyboard.press('Control+d'); ver('Ctrl+D duplica', p.evaluate(N) == 2); p.keyboard.press('Delete'); ver('Supr quita', p.evaluate(N) == 1); p.keyboard.press('Control+z'); ver('Ctrl+Z deshace', p.evaluate(N) == 2); p.keyboard.press('Escape'); ver('Esc suelta', p.evaluate('loft.E.sel') is None)
+    p.click('#campos [data-ir] >> nth=-1'); ver('la lista selecciona', p.evaluate('!!loft.E.sel')); k = p.evaluate("loft.Z['3d'].k"); p.mouse.move(600, 400); p.mouse.wheel(0, -300); time.sleep(.3); ver('la rueda amplía', p.evaluate("loft.Z['3d'].k") > k * 1.2)
+    p.evaluate("document.querySelector('#nVacio').click()"); ver('Comparar sale con dos diseños', p.locator('#bCmp').is_visible()); ver('sin errores', not p.errores, p.errores[:3]); p.context.close()
+
+
+if __name__ == '__main__':
+    a = argparse.ArgumentParser(); a.add_argument('--url'); a.add_argument('--rapido', action='store_true'); a.add_argument('--carpeta', default=RAIZ / 'public'); a = a.parse_args(); url = a.url
+    if not url:
+        class Callado(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *_): pass
+        s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Callado, directory=str(a.carpeta))); threading.Thread(target=s.serve_forever, daemon=True).start(); url = f'http://127.0.0.1:{s.server_port}/'
+    chrome = next((c for c in ('/usr/bin/google-chrome', '/usr/bin/chromium') if os.path.exists(c)), None)
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=chrome, args=BANDERAS); movil(b, url); ordenador(b, url)
+        for w, h, t in [(390, 760, True)] if a.rapido else [(390, 760, True), (360, 640, True), (844, 390, True), (1280, 800, False)]: arrastres(b, url, w, h, t)
+        b.close()
+    print(f'\n{bien} bien, {len(mal)} mal'); sys.exit(bool(mal))

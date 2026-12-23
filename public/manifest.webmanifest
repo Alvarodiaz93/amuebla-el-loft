@@ -1,0 +1,15 @@
+{
+  "name": "Amuebla el loft",
+  "short_name": "Loft",
+  "description": "Coloca muebles a tu medida en el loft y mira cómo queda",
+  "lang": "es",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#1c6fb3",
+  "theme_color": "#1c6fb3",
+  "icons": [
+    { "src": "icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icono-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icono-mascara.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

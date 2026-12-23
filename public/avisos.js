@@ -1,0 +1,504 @@
+// Comprobaciones de espacio: choques, puertas y cajones que no abren, ventanas tapadas y pasos estrechos.
+import { LOFT } from './piso.js';
+import { TIPOS, partes, usos } from './muebles.js';
+
+const rad = g => (-g * Math.PI) / 180;
+export const aMundo = (it, x, z) => {
+  const t = rad(it.giro),
+    c = Math.cos(t),
+    s = Math.sin(t);
+  return [it.x + x * c + z * s, it.z - x * s + z * c];
+};
+export const aLocal = (it, X, Z) => {
+  const t = rad(it.giro),
+    c = Math.cos(t),
+    s = Math.sin(t),
+    a = X - it.x,
+    b = Z - it.z;
+  return [a * c - b * s, a * s + b * c];
+};
+export const poli = (it, r) =>
+  [
+    [r.x0, r.z0],
+    [r.x1, r.z0],
+    [r.x1, r.z1],
+    [r.x0, r.z1],
+  ].map(([x, z]) => aMundo(it, x, z));
+// caja que envuelve un mueble ya girado (sin contar sillas)
+export function envuelve(it, conSillas) {
+  let a = [9e9, 9e9, -9e9, -9e9];
+  for (const r of partes(it.tipo, it.p))
+    if (conSillas || !r.silla)
+      for (const [x, z] of poli(it, r))
+        a = [Math.min(a[0], x), Math.min(a[1], z), Math.max(a[2], x), Math.max(a[3], z)];
+  return a;
+}
+
+// cuánto se solapan dos polígonos convexos (0 si no se tocan)
+function solape(A, B) {
+  let m = 9e9;
+  for (const P of [A, B])
+    for (let i = 0; i < P.length; i++) {
+      const [x0, z0] = P[i],
+        [x1, z1] = P[(i + 1) % P.length];
+      let nx = z1 - z0,
+        nz = x0 - x1;
+      const l = Math.hypot(nx, nz);
+      if (l < 1e-9) continue;
+      nx /= l;
+      nz /= l;
+      let a0 = 9e9,
+        a1 = -9e9,
+        b0 = 9e9,
+        b1 = -9e9;
+      for (const [x, z] of A) {
+        const d = x * nx + z * nz;
+        a0 = Math.min(a0, d);
+        a1 = Math.max(a1, d);
+      }
+      for (const [x, z] of B) {
+        const d = x * nx + z * nz;
+        b0 = Math.min(b0, d);
+        b1 = Math.max(b1, d);
+      }
+      const s = Math.min(a1, b1) - Math.max(a0, b0);
+      if (s <= 0) return 0;
+      m = Math.min(m, s);
+    }
+  return m;
+}
+const TOL = 0.015;
+const ART = {
+  armario: 'el armario',
+  cama: 'la cama',
+  sofa: 'el sofá',
+  mesa: 'la mesa',
+  silla: 'la silla',
+  escritorio: 'el escritorio',
+  estanteria: 'la estantería',
+  comoda: 'la cómoda',
+  tv: 'el mueble de la tele',
+  mesita: 'la mesita',
+  alfombra: 'la alfombra',
+  lampara: 'la lámpara',
+  planta: 'la planta',
+};
+export const nombreDe = it => ART[it.tipo] || (it.p.nombre || 'el mueble').toLowerCase();
+const May = s => s[0].toUpperCase() + s.slice(1);
+
+export function comprobar(items, solo) {
+  const av = [],
+    P = items.map(it => ({
+      it,
+      r: partes(it.tipo, it.p).map(r => ({ ...r, p: poli(it, r) })),
+      plano: TIPOS[it.tipo].suelo,
+    })),
+    W = LOFT.W,
+    D = LOFT.D;
+  const add = (nivel, txt, ...ids) => {
+    if (!av.some(a => a.txt === txt && a.ids[0] === ids[0])) av.push({ nivel, txt, ids });
+  };
+  const cruza = (a, b) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0) > 0.01;
+
+  // muebles entre sí
+  for (let i = 0; i < P.length; i++)
+    for (let j = i + 1; j < P.length; j++) {
+      if (P[i].plano || P[j].plano || (solo && P[i].it.id !== solo && P[j].it.id !== solo)) continue;
+      let m = 0,
+        silla = 0;
+      for (const a of P[i].r)
+        for (const b of P[j].r)
+          if (cruza(a, b)) {
+            const s = solape(a.p, b.p);
+            if (s > TOL) {
+              if (a.silla || b.silla) silla = Math.max(silla, s);
+              else m = Math.max(m, s);
+            }
+          }
+      const A = nombreDe(P[i].it),
+        B = nombreDe(P[j].it),
+        y = /^h?i/.test(B) ? 'e' : 'y';
+      if (m)
+        add(
+          2,
+          A === B ? `Dos muebles iguales se pisan (${A.replace(/^(el|la) /, '')})` : `${May(A)} ${y} ${B} se pisan`,
+          P[i].it.id,
+          P[j].it.id,
+        );
+      else if (silla) {
+        const s = P[i].r.some(r => r.silla) ? [P[i], P[j]] : [P[j], P[i]];
+        add(1, `Las sillas de ${nombreDe(s[0].it)} chocan con ${nombreDe(s[1].it)}`, P[i].it.id, P[j].it.id);
+      }
+    }
+  for (const q of P) {
+    if (solo && q.it.id !== solo) continue;
+    const A = nombreDe(q.it),
+      id = q.it.id;
+    // elementos fijos
+    for (const f of LOFT.fijos) {
+      if (q.plano && f.leve) continue;
+      let s = 0;
+      for (const r of q.r) if (cruza(r, f)) s = Math.max(s, solape(r.p, f.p));
+      if (s > (f.leve ? 0.04 : TOL))
+        add(f.leve ? 1 : 2, f.leve ? `${May(A)} tapa ${f.nombre}` : `${May(A)} choca con ${f.nombre}`, id);
+    }
+    if (q.r.some(r => r.p.some(([x, z]) => x < -TOL || z < -TOL || x > W + TOL || z > D + TOL)))
+      add(2, `${May(A)} se sale por la pared`, id);
+    if (Math.max(...q.r.map(r => r.y1)) > LOFT.H + 0.005)
+      add(2, `${May(A)} no cabe de alto: el techo está a ${Math.round(LOFT.H * 100)} cm`, id);
+    if (q.plano) continue;
+    for (const l of LOFT.libres)
+      if (q.r.some(r => r.y0 < 2 && r.y1 > 0.05 && solape(r.p, l.p) > 0.03))
+        add(
+          l.leve ? 1 : 2,
+          l.leve ? `${May(A)} deja poco sitio delante de ${l.nombre}` : `${May(A)} tapa ${l.nombre}`,
+          id,
+        );
+    if (!['escritorio', 'lampara', 'planta', 'silla'].includes(q.it.tipo))
+      for (const v of LOFT.ventanas)
+        if (q.r.some(r => r.y1 > v.y0 + 0.35 && r.y0 < v.y1 && solape(r.p, v.delante) > 0.05)) {
+          add(1, `${May(A)} tapa una ventana`, id);
+          break;
+        }
+    // espacio para abrir y usar
+    const Z = usos(q.it.tipo, q.it.p),
+      faltan = [];
+    for (const z of Z) {
+      const lado =
+          z.x0 >= q.it.p.w / 2 - 0.001
+            ? 'x+'
+            : z.x1 <= -q.it.p.w / 2 + 0.001
+              ? 'x-'
+              : z.z1 <= -q.it.p.d / 2 + 0.001
+                ? 'z-'
+                : 'z+',
+        tot = lado[0] === 'x' ? z.x1 - z.x0 : z.z1 - z.z0;
+      const libre = t => {
+        const m = 0.02,
+          r = { x0: z.x0 + m, x1: z.x1 - m, z0: z.z0 + m, z1: z.z1 - m };
+        if (lado === 'z+') r.z1 = z.z0 + t;
+        if (lado === 'z-') r.z0 = z.z1 - t;
+        if (lado === 'x+') r.x1 = z.x0 + t;
+        if (lado === 'x-') r.x0 = z.x1 - t;
+        const p = poli(q.it, r);
+        if (p.some(([x, y]) => x < 0 || y < 0 || x > W || y > D)) return false;
+        if (LOFT.fijos.some(f => !f.leve && f.y0 < 1.5 && solape(p, f.p) > 0.005)) return false;
+        return !P.some(
+          o =>
+            o !== q &&
+            !o.plano &&
+            o.r.some(b => !b.silla && b.y0 < (z.duro ? 2 : 1.2) && b.y1 > 0.12 && solape(p, b.p) > 0.005),
+        );
+      };
+      if (libre(tot)) {
+        faltan.push(0);
+        continue;
+      }
+      let a = 0,
+        b = tot;
+      for (let k = 0; k < 6; k++) {
+        const c = (a + b) / 2;
+        if (libre(Math.max(0.03, c))) a = c;
+        else b = c;
+      }
+      faltan.push(tot - a);
+    }
+    const alguno = Z.length && Z[0].grupo === 'alguno';
+    if (alguno && faltan.some(f => f < 0.02)) continue;
+    const peor = faltan.indexOf(Math.max(...faltan));
+    if (faltan[peor] > 0.03) {
+      const cm = Math.round(faltan[peor] * 100);
+      add(1, `Faltan ${cm} cm para ${Z[peor].txt}`, id);
+    }
+  }
+
+  if (solo) return { avisos: av, pasos: [] };
+  // pasos: rejilla de 5 cm con la distancia al obstáculo más cercano
+  const h = 0.05,
+    nx = Math.round(W / h),
+    nz = Math.round(D / h),
+    oc = new Uint8Array(nx * nz);
+  const llenar = p => {
+    let a = 9e9,
+      b = 9e9,
+      c = -9e9,
+      d = -9e9;
+    for (const [x, z] of p) {
+      a = Math.min(a, x);
+      b = Math.min(b, z);
+      c = Math.max(c, x);
+      d = Math.max(d, z);
+    }
+    for (let j = Math.max(0, Math.floor(b / h)); j < Math.min(nz, Math.ceil(d / h)); j++)
+      for (let i = Math.max(0, Math.floor(a / h)); i < Math.min(nx, Math.ceil(c / h)); i++) {
+        const x = (i + 0.5) * h,
+          z = (j + 0.5) * h;
+        let dentro = true;
+        for (let k = 0; k < p.length; k++) {
+          const [x0, z0] = p[k],
+            [x1, z1] = p[(k + 1) % p.length];
+          if ((x1 - x0) * (z - z0) - (z1 - z0) * (x - x0) < -1e-6) {
+            dentro = false;
+            break;
+          }
+        }
+        if (dentro) oc[j * nx + i] = 1;
+      }
+  };
+  for (const f of LOFT.fijos) if (f.y0 < 1.9) llenar(f.p);
+  for (const q of P) if (!q.plano) for (const r of q.r) if (r.y0 < 1.9 && r.y1 > 0.12) llenar(r.p);
+  const dist = distancias(oc, nx, nz, h),
+    cel = ([x, z]) => Math.floor(z / h) * nx + Math.floor(x / h),
+    ini = cel(LOFT.entrada);
+  const alcanza = r => {
+    const v = new Uint8Array(nx * nz),
+      c = [];
+    if (dist[ini] >= r) {
+      v[ini] = 1;
+      c.push(ini);
+    }
+    while (c.length) {
+      const k = c.pop(),
+        i = k % nx,
+        j = (k / nx) | 0;
+      for (const [a, b] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const I = i + a,
+          J = j + b;
+        if (I < 0 || J < 0 || I >= nx || J >= nz) continue;
+        const q = J * nx + I;
+        if (!v[q] && dist[q] >= r) {
+          v[q] = 1;
+          c.push(q);
+        }
+      }
+    }
+    return v;
+  };
+  const llega = (v, d) => {
+    for (let j = Math.floor(d.z0 / h); j * h < d.z1; j++)
+      for (let i = Math.floor(d.x0 / h); i * h < d.x1; i++) if (v[j * nx + i]) return true;
+    return false;
+  };
+  const pasos = LOFT.destinos.map(d => {
+    let a = 0,
+      b = 0.46;
+    for (let k = 0; k < 7; k++) {
+      const c = (a + b) / 2;
+      if (llega(alcanza(c), d)) a = c;
+      else b = c;
+    }
+    return { nombre: d.nombre, cm: a < 0.03 ? 0 : Math.round((a * 200) / 2) * 2 };
+  });
+  for (const p of pasos)
+    if (!p.cm) add(2, `No se puede llegar hasta ${p.nombre}`);
+    else if (p.cm < 60) add(1, `El paso hasta ${p.nombre} se queda en ${p.cm} cm. Lo cómodo son 70 o más`);
+  const v = alcanza(0.23);
+  for (const q of P) {
+    if (!['cama', 'armario', 'sofa', 'escritorio'].includes(q.it.tipo)) continue;
+    const a = envuelve(q.it, true);
+    let ok = false;
+    for (let j = Math.max(0, Math.floor((a[1] - 0.4) / h)); j < Math.min(nz, (a[3] + 0.4) / h) && !ok; j++)
+      for (let i = Math.max(0, Math.floor((a[0] - 0.4) / h)); i < Math.min(nx, (a[2] + 0.4) / h); i++)
+        if (v[j * nx + i]) {
+          ok = true;
+          break;
+        }
+    if (!ok) add(2, `No se puede llegar hasta ${nombreDe(q.it)}`, q.it.id);
+  }
+  av.sort((a, b) => b.nivel - a.nivel);
+  return { avisos: av, pasos };
+}
+// distancia euclídea exacta al obstáculo o pared más cercano (Felzenszwalb)
+function distancias(oc, nx, nz, h) {
+  const INF = 1e8,
+    nX = nx + 2,
+    nZ = nz + 2,
+    f = new Float64Array(nX * nZ);
+  for (let j = 0; j < nZ; j++)
+    for (let i = 0; i < nX; i++)
+      f[j * nX + i] = i === 0 || j === 0 || i === nX - 1 || j === nZ - 1 || oc[(j - 1) * nx + i - 1] ? 0 : INF;
+  const d1 = (g, n) => {
+    const d = new Float64Array(n),
+      v = new Int32Array(n),
+      z = new Float64Array(n + 1);
+    let k = 0;
+    v[0] = 0;
+    z[0] = -INF;
+    z[1] = INF;
+    for (let q = 1; q < n; q++) {
+      let s = (g[q] + q * q - (g[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      while (s <= z[k]) {
+        k--;
+        s = (g[q] + q * q - (g[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+      }
+      k++;
+      v[k] = q;
+      z[k] = s;
+      z[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < n; q++) {
+      while (z[k + 1] < q) k++;
+      d[q] = (q - v[k]) ** 2 + g[v[k]];
+    }
+    return d;
+  };
+  const g = new Float64Array(nZ);
+  for (let i = 0; i < nX; i++) {
+    for (let j = 0; j < nZ; j++) g[j] = f[j * nX + i];
+    const d = d1(g, nZ);
+    for (let j = 0; j < nZ; j++) f[j * nX + i] = d[j];
+  }
+  const g2 = new Float64Array(nX);
+  for (let j = 0; j < nZ; j++) {
+    for (let i = 0; i < nX; i++) g2[i] = f[j * nX + i];
+    const d = d1(g2, nX);
+    for (let i = 0; i < nX; i++) f[j * nX + i] = d[i];
+  }
+  const o = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) o[j * nx + i] = Math.max(0, Math.sqrt(f[(j + 1) * nX + i + 1]) - 0.5) * h;
+  return o;
+}
+
+// ---------- colocar ----------
+// pega el mueble a paredes, elementos fijos y muebles vecinos. Devuelve la posición corregida y las guías usadas
+export function ajustar(it, x, z, otros, iman = true) {
+  const t = { ...it, x, z },
+    suelo = TIPOS[it.tipo].suelo,
+    guias = [],
+    W = LOFT.W,
+    D = LOFT.D;
+  let a = envuelve(t);
+  const w = [a[0] - x, a[1] - z, a[2] - x, a[3] - z];
+  if (iman) {
+    const mejor = { x: [0.13, null], z: [0.13, null] },
+      prueba = (eje, valor, tope, fuerte) => {
+        const d = Math.abs(valor);
+        if (d < Math.min(tope, mejor[eje][0])) mejor[eje] = [d - (fuerte ? 0.03 : 0), valor];
+      };
+    prueba('x', -a[0], 0.13, 1);
+    prueba('x', W - a[2], 0.13, 1);
+    prueba('z', -a[1], 0.13, 1);
+    prueba('z', D - a[3], 0.13, 1);
+    const pega = (r, tope) => {
+      const vz = Math.min(a[3], r[3]) - Math.max(a[1], r[1]),
+        vx = Math.min(a[2], r[2]) - Math.max(a[0], r[0]);
+      if (vz > 0.02) {
+        prueba('x', r[0] - a[2], tope);
+        prueba('x', r[2] - a[0], tope);
+      }
+      if (vx > 0.02) {
+        prueba('z', r[1] - a[3], tope);
+        prueba('z', r[3] - a[1], tope);
+      }
+    };
+    if (!suelo)
+      for (const f of LOFT.fijos) if (!f.leve && f.recto && f.y0 < it.p.h) pega([f.x0, f.z0, f.x1, f.z1], 0.13);
+    for (const o of otros) {
+      if (o.id === it.id || !!TIPOS[o.tipo].suelo !== !!suelo) continue;
+      const b = envuelve(o),
+        dx = Math.max(b[0] - a[2], a[0] - b[2]),
+        dz = Math.max(b[1] - a[3], a[1] - b[3]);
+      if (dx > 0.7 || dz > 0.7) continue;
+      pega(b, 0.07);
+      if (dz > -0.02) {
+        prueba('x', b[0] - a[0], 0.05);
+        prueba('x', b[2] - a[2], 0.05);
+        prueba('x', (b[0] + b[2] - a[0] - a[2]) / 2, 0.05);
+      }
+      if (dx > -0.02) {
+        prueba('z', b[1] - a[1], 0.05);
+        prueba('z', b[3] - a[3], 0.05);
+        prueba('z', (b[1] + b[3] - a[1] - a[3]) / 2, 0.05);
+      }
+    }
+    if (mejor.x[1] !== null) x += mejor.x[1];
+    if (mejor.z[1] !== null) z += mejor.z[1];
+  }
+  const cx = [-w[0], W - w[2]],
+    cz = [-w[1], D - w[3]];
+  x = cx[0] > cx[1] ? W / 2 : Math.max(cx[0], Math.min(cx[1], x));
+  z = cz[0] > cz[1] ? D / 2 : Math.max(cz[0], Math.min(cz[1], z));
+  // paredes oblicuas: se arrima a ellas y no las atraviesa
+  for (const w of LOFT.paredes)
+    if (w.oblicua) {
+      const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]),
+        t = ((x - w.a[0]) * (w.b[0] - w.a[0]) + (z - w.a[1]) * (w.b[1] - w.a[1])) / L;
+      if (t < 0 || t > L) continue;
+      const d = Math.min(
+        ...partes(it.tipo, it.p)
+          .filter(r => !r.silla)
+          .flatMap(r => poli({ ...it, x, z }, r))
+          .map(q => (q[0] - w.a[0]) * w.n[0] + (q[1] - w.a[1]) * w.n[1]),
+      );
+      if (d < 0 || (iman && d < 0.13)) {
+        x -= w.n[0] * d;
+        z -= w.n[1] * d;
+      }
+    }
+  return { x: Math.round(x * 1000) / 1000, z: Math.round(z * 1000) / 1000 };
+}
+// giro que deja la espalda del mueble contra la pared que tiene cerca
+export function paredCerca(it, x, z, max = 0.45) {
+  let m = null;
+  for (const p of LOFT.paredes) {
+    const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]),
+      ux = (p.b[0] - p.a[0]) / L,
+      uz = (p.b[1] - p.a[1]) / L,
+      t = (x - p.a[0]) * ux + (z - p.a[1]) * uz,
+      d = (x - p.a[0]) * p.n[0] + (z - p.a[1]) * p.n[1];
+    if (t < 0.1 || t > L - 0.1 || d < -0.1) continue;
+    const s = d - it.p.d / 2;
+    if (s < max && (!m || s < m.s)) m = { s, giro: p.giro };
+  }
+  return m;
+}
+
+// busca un sitio libre para un mueble nuevo; ve(x, z) dice si ese punto se ve ahora en pantalla
+export function hueco(it, otros, ve) {
+  const libre = c => {
+      const t = comprobar([...otros, c], c.id).avisos;
+      return t.reduce((s, a) => s + (a.nivel === 2 ? 10 : 1), 0);
+    },
+    cand = [],
+    def = TIPOS[it.tipo];
+  const punt = (c, extra) => {
+    const [w0, z0, w1, z1] = envuelve(c, true);
+    if (w0 < -0.01 || z0 < -0.01 || w1 > LOFT.W + 0.01 || z1 > LOFT.D + 0.01) return;
+    cand.push([extra + (ve(c.x, c.z) ? 0 : 3), { ...c, x: +c.x.toFixed(3), z: +c.z.toFixed(3) }]);
+  };
+  if (def.pared && !(it.p.y > 0))
+    for (const p of LOFT.paredes) {
+      const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
+      for (let t = it.p.w / 2; t <= L - it.p.w / 2; t += 0.3) {
+        const u = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L];
+        punt(
+          {
+            ...it,
+            x: p.a[0] + u[0] * t + (p.n[0] * it.p.d) / 2,
+            z: p.a[1] + u[1] * t + (p.n[1] * it.p.d) / 2,
+            giro: p.giro,
+          },
+          Math.abs(t - L / 2) * 0.05,
+        );
+      }
+    }
+  else
+    for (let x = 0.4; x < LOFT.W; x += 0.35)
+      for (let z = 0.4; z < LOFT.D; z += 0.35)
+        punt({ ...it, x, z, giro: 0 }, Math.hypot(x - LOFT.centro[0], z - LOFT.centro[1]) * 0.12);
+  cand.sort((a, b) => a[0] - b[0]);
+  let mejor = null;
+  for (const [e, c] of cand.slice(0, 90)) {
+    const s = libre(c);
+    if (!s) return c;
+    if (!mejor || s + e < mejor[0]) mejor = [s + e, c];
+  }
+  return mejor ? mejor[1] : { ...it, x: LOFT.centro[0], z: LOFT.centro[1], giro: 0 };
+}

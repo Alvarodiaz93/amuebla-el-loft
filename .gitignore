@@ -1,0 +1,6 @@
+node_modules/
+originales/
+herramientas/salida/
+__pycache__/
+.vercel
+.DS_Store

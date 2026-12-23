@@ -1,0 +1,1203 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Amuebla el loft</title>
+    <meta name="description" content="Coloca muebles a tu medida en el loft y mira cómo queda." />
+    <meta property="og:title" content="Amuebla el loft" />
+    <meta property="og:description" content="Coloca muebles a tu medida y mira cómo queda." />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#1c6fb3" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icono-192.png" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c6fb3'/%3E%3Cpath d='M7 15v-3a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v3M5 16h4v3h14v-3h4v7H5zM8 23v2M24 23v2' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <link rel="preload" href="letra/barlow-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face {
+        font-family: Barlow;
+        font-weight: 500;
+        font-display: swap;
+        src: url(letra/barlow-latin-500-normal.woff2) format('woff2');
+      }
+      @font-face {
+        font-family: Barlow;
+        font-weight: 600;
+        font-display: swap;
+        src: url(letra/barlow-latin-600-normal.woff2) format('woff2');
+      }
+      @font-face {
+        font-family: Barlow;
+        font-weight: 700;
+        font-display: swap;
+        src: url(letra/barlow-latin-700-normal.woff2) format('woff2');
+      }
+      /* Azul de cinta de carrocero, la que se usa para marcar muebles en el suelo */
+      :root {
+        color-scheme: light;
+        --azul: #1c6fb3;
+        --ink: #14171a;
+        --sua: #59626a;
+        --lin: #dfe3e6;
+        --cam: #f0f3f5;
+        --bg: #fff;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          500 16px/1.4 Barlow,
+          system-ui,
+          sans-serif;
+        overflow: hidden;
+        overscroll-behavior: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-text-size-adjust: 100%;
+      }
+      h2,
+      p {
+        margin: 0;
+      }
+      h2 {
+        font-size: 20px;
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        background: none;
+        border: 0;
+        padding: 0;
+        touch-action: manipulation;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      :focus-visible {
+        outline: 3px solid var(--azul);
+        outline-offset: 2px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      svg.i {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.9;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        display: block;
+        flex: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+
+      .ic {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        border-radius: 9px;
+      }
+      .ic:disabled {
+        opacity: 0.28;
+        cursor: default;
+      }
+      .btn {
+        min-height: 44px;
+        padding: 8px 16px;
+        border-radius: 9px;
+        background: var(--cam);
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+      }
+      .btn.p {
+        background: var(--azul);
+        color: #fff;
+      }
+      .lk {
+        color: var(--azul);
+        font-weight: 600;
+        min-height: 40px;
+        padding: 0 6px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      @media (hover: hover) {
+        .ic:not(:disabled):hover,
+        .cat:hover,
+        .acts button:hover,
+        .fila:hover,
+        #bDis:hover {
+          background: var(--cam);
+        }
+        .btn:hover {
+          filter: brightness(0.95);
+        }
+      }
+
+      #app {
+        height: 100%;
+        display: grid;
+        grid-template: 'h' 54px 'e' minmax(0, 1fr) 'p' auto/minmax(0, 1fr);
+      }
+      header {
+        grid-area: h;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 8px 0 6px;
+      }
+      #bDis {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        height: 44px;
+        padding: 0 10px;
+        border-radius: 9px;
+        font-size: 18px;
+        font-weight: 700;
+        margin-right: auto;
+      }
+      #bDis span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      #bDis svg {
+        width: 18px;
+        height: 18px;
+      }
+      header .btn {
+        min-height: 40px;
+        margin-left: 4px;
+      }
+
+      #escena {
+        grid-area: e;
+        background: var(--azul);
+        position: relative;
+      }
+      #lienzo {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        cursor: grab;
+      }
+      #lienzo.sobre {
+        cursor: move;
+      }
+      #lienzo.lleva {
+        cursor: grabbing;
+      }
+      #gl,
+      #capa {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      #capa {
+        pointer-events: none;
+      }
+      .flota {
+        position: absolute;
+        background: var(--bg);
+        border-radius: 10px;
+        box-shadow: 0 1px 5px #0005;
+      }
+      #modos {
+        display: flex;
+        padding: 3px;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+      }
+      #modos button {
+        height: 38px;
+        padding: 0 17px;
+        border-radius: 8px;
+        font-weight: 600;
+      }
+      #modos [aria-selected='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      #aviso {
+        left: 10px;
+        bottom: 10px;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 13px 0 11px;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      #aviso i {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #eba21a;
+      }
+      #aviso.n2 i {
+        background: #d63a22;
+      }
+      #todo {
+        right: 10px;
+        bottom: 10px;
+        height: 40px;
+        padding: 0 13px;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      #fotos {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        padding: 26px 10px 10px;
+        background: linear-gradient(#0000, #0009);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        pointer-events: none;
+      }
+      #fotos div {
+        display: flex;
+        gap: 7px;
+        pointer-events: auto;
+      }
+      #fotos button {
+        width: clamp(62px, 19vw, 104px);
+        aspect-ratio: 4/3;
+        border-radius: 7px;
+        overflow: hidden;
+        border: 2px solid #fff6;
+        opacity: 0.85;
+      }
+      #fotos button[aria-pressed='true'] {
+        border-color: #fff;
+        opacity: 1;
+        box-shadow: 0 0 0 2px var(--azul);
+      }
+      #fotos img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      #fotos small {
+        color: #fff;
+        font-size: 13px;
+        text-shadow: 0 1px 3px #000;
+      }
+      .enfoto #aviso {
+        bottom: auto;
+        top: 60px;
+      }
+      .enfoto #todo {
+        bottom: auto;
+        top: 60px;
+      }
+      #pista {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 64px;
+        text-align: center;
+        pointer-events: none;
+        padding: 0 14px;
+        color: #fff;
+        font-weight: 600;
+      }
+      #pista span {
+        display: inline-block;
+        background: #0d1a26eb;
+        border-radius: 9px;
+        padding: 9px 15px;
+      }
+      .enfoto #pista {
+        top: 108px;
+      }
+      #carga {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 12px;
+        background: var(--azul);
+        color: #fff;
+        text-align: center;
+        padding: 24px;
+        font-weight: 600;
+      }
+      #carga i {
+        display: block;
+        width: 180px;
+        height: 5px;
+        border-radius: 3px;
+        background: linear-gradient(90deg, #fff 40%, #fff4 40%);
+        background-size: 250% 100%;
+        animation: va 1.1s linear infinite;
+      }
+      @keyframes va {
+        from {
+          background-position: 125% 0;
+        }
+        to {
+          background-position: -25% 0;
+        }
+      }
+
+      #pie,
+      #ficha,
+      #cat {
+        grid-area: p;
+        background: var(--bg);
+      }
+      #pie {
+        height: 122px;
+        padding: 0 16px;
+        display: grid;
+        gap: 4px;
+        align-content: center;
+        justify-items: center;
+        text-align: center;
+      }
+      #pie .btn {
+        width: 100%;
+        max-width: 440px;
+        min-height: 54px;
+        font-size: 18px;
+      }
+      #pie p {
+        color: var(--sua);
+        font-size: 15px;
+      }
+      #ficha,
+      #cat {
+        display: none;
+        flex-direction: column;
+      }
+      .cab {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 46px;
+        padding: 4px 6px 0 16px;
+        flex: none;
+      }
+      .cab h2 {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .cab span {
+        color: var(--sua);
+        font-size: 15px;
+        white-space: nowrap;
+      }
+      .cab .ic {
+        margin-left: auto;
+      }
+      .acts {
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: 2px;
+        padding: 0 8px 6px;
+        flex: none;
+      }
+      .acts button {
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        gap: 4px;
+        height: 66px;
+        border-radius: 9px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+      .acts [aria-pressed='true'] {
+        background: var(--cam);
+      }
+      .sube {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        flex: 1;
+        min-height: 0;
+      }
+      #campos {
+        display: none;
+        padding: 2px 16px 26px;
+        border-top: 1px solid var(--lin);
+      }
+      #app[data-sel] #pie {
+        display: none;
+      }
+      #app[data-sel] #ficha {
+        display: flex;
+        height: 122px;
+      }
+      #velo {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: #0a121a99;
+        z-index: 4;
+        width: 100%;
+        cursor: default;
+      }
+      #app[data-cat] #velo {
+        display: block;
+      }
+      #app[data-cat] #cat {
+        display: flex;
+        position: fixed;
+        inset: auto 0 0;
+        height: min(74%, 560px);
+        z-index: 5;
+        border-radius: 18px 18px 0 0;
+        animation: sube 0.18s ease-out;
+      }
+      @keyframes sube {
+        from {
+          transform: translateY(60px);
+          opacity: 0.4;
+        }
+      }
+      #app[data-editar] #ficha {
+        height: 56%;
+        height: 56dvh;
+      }
+      #app[data-editar] #campos {
+        display: block;
+      }
+      #app[data-editar] :is(#modos, #aviso, #pista, #fotos) {
+        display: none;
+      }
+      .cats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 2px 10px 22px;
+      }
+      .cat {
+        display: grid;
+        justify-items: center;
+        gap: 3px;
+        padding: 6px 2px 10px;
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 15px;
+        line-height: 1.15;
+        text-align: center;
+      }
+      .cat i {
+        width: 104px;
+        height: 78px;
+        background: url(catalogo.webp) 0 0/416px auto;
+        pointer-events: none;
+      }
+      .solopc {
+        display: none;
+      }
+
+      .f {
+        padding: 10px 0;
+        display: grid;
+        gap: 8px;
+      }
+      .f + .f {
+        border-top: 1px solid var(--lin);
+      }
+      .f > label,
+      .f > .l {
+        font-weight: 600;
+      }
+      .f.fila2 {
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+      }
+      .f.fila2 input[type='range'] {
+        grid-column: 1/-1;
+      }
+      .pas {
+        display: flex;
+        align-items: center;
+        background: var(--cam);
+        border-radius: 9px;
+      }
+      .pas button {
+        width: 44px;
+        height: 44px;
+        font-size: 22px;
+        line-height: 1;
+      }
+      .pas input,
+      .pas output {
+        width: 46px;
+        height: 44px;
+        line-height: 44px;
+        text-align: center;
+        background: none;
+        border: 0;
+        font-weight: 600;
+        padding: 0;
+        appearance: textfield;
+        -moz-appearance: textfield;
+      }
+      .pas input::-webkit-inner-spin-button {
+        appearance: none;
+      }
+      .pas span {
+        font-size: 14px;
+        color: var(--sua);
+        margin-left: -4px;
+      }
+      input[type='range'] {
+        touch-action: pan-y;
+        appearance: none;
+        -webkit-appearance: none;
+        width: 100%;
+        height: 32px;
+        margin: -6px 0;
+        background: none;
+        cursor: pointer;
+      }
+      input[type='range']::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, var(--azul) var(--v), var(--lin) var(--v));
+      }
+      input[type='range']::-moz-range-track {
+        height: 4px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, var(--azul) var(--v), var(--lin) var(--v));
+      }
+      input[type='range']::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 24px;
+        height: 24px;
+        margin-top: -10px;
+        border-radius: 50%;
+        background: var(--azul);
+        border: 3px solid #fff;
+        box-shadow: 0 0 0 1px var(--azul);
+      }
+      input[type='range']::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--azul);
+        border: 3px solid #fff;
+        box-shadow: 0 0 0 1px var(--azul);
+      }
+      .ops {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .ops button {
+        min-height: 42px;
+        padding: 4px 14px;
+        border-radius: 9px;
+        background: var(--cam);
+      }
+      .ops [aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+        font-weight: 600;
+      }
+      .cols {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+        margin: 0 -5px;
+      }
+      .cols button,
+      .cols label {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        padding: 5px;
+        position: relative;
+        cursor: pointer;
+      }
+      .cols i {
+        display: block;
+        height: 100%;
+        border-radius: 50%;
+        background: var(--c);
+        box-shadow: inset 0 0 0 1px #0003;
+      }
+      .cols [aria-pressed='true'] {
+        box-shadow: inset 0 0 0 3px var(--azul);
+      }
+      .cols label i {
+        background: conic-gradient(#c0301c, #e0b12b, #4a8b4f, #1c6fb3, #7a4fa0, #c0301c);
+      }
+      .cols input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+      }
+      .sw {
+        width: 54px;
+        height: 34px;
+        border-radius: 17px;
+        background: #c6ccd1;
+        position: relative;
+        margin: 5px 0;
+      }
+      .sw::after {
+        content: '';
+        position: absolute;
+        width: 28px;
+        height: 28px;
+        left: 3px;
+        top: 3px;
+        border-radius: 50%;
+        background: #fff;
+        transition: left 0.15s;
+      }
+      .sw[aria-checked='true'] {
+        background: var(--azul);
+      }
+      .sw[aria-checked='true']::after {
+        left: 23px;
+      }
+      input[type='text'],
+      select {
+        height: 46px;
+        border-radius: 9px;
+        border: 1px solid var(--lin);
+        background: var(--bg);
+        padding: 0 12px;
+        width: 100%;
+        font-weight: 600;
+      }
+      .fila {
+        display: flex;
+        width: 100%;
+        min-height: 50px;
+        padding: 8px 10px;
+        align-items: center;
+        gap: 11px;
+        border-radius: 9px;
+        text-align: left;
+      }
+      .fila b {
+        font-weight: 600;
+        flex: 1;
+      }
+      .fila small {
+        color: var(--sua);
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      .fila i {
+        flex: none;
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: #eba21a;
+      }
+      .fila i.n2 {
+        background: #d63a22;
+      }
+
+      dialog {
+        border: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--ink);
+        width: 100%;
+        max-width: none;
+        margin: auto 0 0;
+        border-radius: 18px 18px 0 0;
+        max-height: 92%;
+        overflow: hidden;
+      }
+      dialog[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      dialog::backdrop {
+        background: #0a121a99;
+      }
+      dialog .cab {
+        min-height: 58px;
+        padding: 8px 8px 0 18px;
+      }
+      dialog .sube {
+        padding: 8px 16px 22px;
+      }
+      dialog h2:focus-visible {
+        outline: 0;
+      }
+      #dDis .btn.p {
+        width: 100%;
+        min-height: 54px;
+        font-size: 17px;
+        margin-bottom: 12px;
+      }
+      .dis {
+        border: 2px solid var(--lin);
+        border-radius: 12px;
+        margin-bottom: 10px;
+        overflow: hidden;
+      }
+      .dis.sel {
+        border-color: var(--azul);
+      }
+      .dis > button {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        gap: 13px;
+        text-align: left;
+        padding: 8px;
+      }
+      .dis canvas,
+      .dis .h {
+        width: 104px;
+        height: 78px;
+        border-radius: 8px;
+        background: var(--azul);
+        flex: none;
+      }
+      .dis b {
+        display: block;
+        font-weight: 700;
+        font-size: 17px;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+      }
+      .dis small {
+        color: var(--sua);
+        font-size: 15px;
+      }
+      .dis .mas {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 0 8px 8px;
+      }
+      .dis .mas .btn {
+        min-height: 40px;
+        font-size: 15px;
+        padding: 4px 13px;
+      }
+      .dis input {
+        margin: 0 8px 8px;
+        width: calc(100% - 16px);
+      }
+      .pieD {
+        display: flex;
+        gap: 8px;
+        margin-top: 4px;
+      }
+      .pieD .btn {
+        flex: 1;
+      }
+      .nota {
+        color: var(--sua);
+        font-size: 14px;
+        margin-top: 10px;
+      }
+      #dCmp {
+        height: 96%;
+        height: 96dvh;
+        max-height: none;
+      }
+      #cmpF {
+        display: flex;
+        gap: 6px;
+        padding: 2px 14px 10px;
+        flex: none;
+      }
+      #cmpF button {
+        flex: 1 1 0;
+        max-width: 110px;
+        height: 46px;
+        border-radius: 8px;
+        overflow: hidden;
+        font-weight: 600;
+        font-size: 15px;
+        background: var(--cam);
+        border: 2px solid transparent;
+      }
+      #cmpF [aria-pressed='true'] {
+        border-color: var(--azul);
+      }
+      #cmpF img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      #dCmp .cab {
+        min-height: 52px;
+        padding-top: 4px;
+      }
+      #dCmp .sube {
+        padding: 0 14px 14px;
+        display: grid;
+        gap: 12px;
+        grid-auto-rows: minmax(min-content, 1fr);
+      }
+      #dCmp section {
+        display: grid;
+        grid-template-rows: auto minmax(170px, 1fr) auto;
+      }
+      .sl {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+      .sl select {
+        font-size: 17px;
+        font-weight: 700;
+      }
+      .sl .btn {
+        flex: none;
+      }
+      .im {
+        border-radius: 10px;
+        position: relative;
+        overflow: hidden;
+        background: var(--azul);
+      }
+      .im canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      #dCmp p {
+        color: var(--sua);
+        font-size: 15px;
+        margin-top: 4px;
+      }
+
+      @media (min-width: 980px) {
+        #app {
+          grid-template: 'h h h' 58px 'c e f' minmax(0, 1fr) / 284px minmax(0, 1fr) 340px;
+        }
+        header {
+          padding: 0 14px 0 10px;
+          border-bottom: 1px solid var(--lin);
+        }
+        #pie,
+        #catX,
+        #bEditar {
+          display: none !important;
+        }
+        #velo {
+          display: none !important;
+        }
+        #app #cat,
+        #app #ficha,
+        #app[data-sel] #ficha,
+        #app[data-editar] #ficha {
+          display: flex;
+          height: auto;
+          position: static;
+          border-radius: 0;
+          animation: none;
+        }
+        #app[data-editar] #modos {
+          display: flex;
+        }
+        #cat {
+          grid-area: c;
+          border-right: 1px solid var(--lin);
+        }
+        #ficha {
+          grid-area: f;
+          border-left: 1px solid var(--lin);
+        }
+        #campos {
+          display: block;
+          padding: 4px 18px 30px;
+        }
+        .solopc {
+          display: block;
+        }
+        .cab {
+          padding-top: 12px;
+        }
+        .cats {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .cat {
+          cursor: grab;
+        }
+        .acts {
+          padding-bottom: 10px;
+          border-bottom: 0;
+        }
+        dialog {
+          margin: auto;
+          border-radius: 16px;
+          width: min(520px, 94vw);
+          max-height: 88%;
+        }
+        #dCmp {
+          width: min(1240px, 95vw);
+          height: fit-content;
+          max-height: 95%;
+        }
+      }
+      @media (min-width: 700px) {
+        #dCmp {
+          height: fit-content;
+          max-height: 96%;
+        }
+        #dCmp .sube {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          grid-auto-rows: auto;
+        }
+        #dCmp section {
+          grid-template-rows: auto auto auto;
+          align-content: start;
+        }
+        #dCmp .im {
+          aspect-ratio: 3/2;
+        }
+      }
+      @media (min-width: 980px) {
+        #dCmp .im {
+          aspect-ratio: 4/3;
+        }
+      }
+      @media (max-height: 520px) and (min-width: 560px) and (max-width: 979px) {
+        #app {
+          grid-template: 'h h' 48px 'e p' minmax(0, 1fr) / minmax(0, 1fr) 290px;
+        }
+        #pie,
+        #app[data-sel] #ficha,
+        #app[data-editar] #ficha {
+          height: auto;
+        }
+        #app[data-cat] #cat {
+          left: auto;
+          width: min(420px, 60%);
+          height: 100%;
+          border-radius: 0;
+        }
+        .acts {
+          grid-auto-flow: row;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        #fotos button {
+          width: 60px;
+        }
+        #fotos small {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <button id="bDis" aria-haspopup="dialog" title="Mis diseños">
+          <span id="nomDis">Mi diseño</span><svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+        <button class="ic" id="deshacer" aria-label="Deshacer" title="Deshacer" disabled>
+          <svg class="i" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
+        </button>
+        <button class="ic" id="rehacer" aria-label="Rehacer" title="Rehacer" hidden>
+          <svg class="i" viewBox="0 0 24 24"><path d="m16 5 4 4-4 4M20 9H10a6 6 0 0 0 0 12h3" /></svg>
+        </button>
+        <button class="btn solopc" id="bCmp" hidden>Comparar</button>
+        <button class="btn" id="bShare">Compartir</button>
+      </header>
+
+      <main id="escena">
+        <div id="lienzo">
+          <canvas id="gl" role="img" aria-label="Vista del loft con los muebles"></canvas
+          ><svg id="capa" aria-hidden="true"></svg>
+          <div id="fotos" hidden>
+            <div role="group" aria-label="Foto tomada desde"></div>
+            <small id="nota"></small>
+          </div>
+          <div class="flota" id="modos" role="tablist" aria-label="Cómo verlo">
+            <button role="tab" data-m="3d" aria-selected="true">3D</button
+            ><button role="tab" data-m="plano" aria-selected="false">Plano</button
+            ><button role="tab" data-m="foto" aria-selected="false">Foto</button>
+          </div>
+          <button class="flota" id="aviso" hidden><i></i><span></span></button>
+          <button class="flota" id="todo" hidden>Ver entero</button>
+          <p id="pista" role="status"></p>
+          <div id="carga"><span>Preparando el loft</span><i></i></div>
+        </div>
+      </main>
+
+      <div id="pie">
+        <button class="btn p" id="bAdd">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>Añadir mueble
+        </button>
+        <p id="pieT"></p>
+      </div>
+
+      <button id="velo" tabindex="-1" aria-label="Cerrar"></button>
+      <section id="cat" aria-label="Añadir mueble">
+        <div class="cab">
+          <h2>Añadir mueble</h2>
+          <button class="ic" id="catX" aria-label="Cerrar">
+            <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <p class="solopc" style="padding: 0 16px 6px; color: var(--sua)">Arrástralo hasta el loft</p>
+        <div class="sube"><div class="cats"></div></div>
+      </section>
+
+      <section id="ficha" aria-label="Mueble elegido">
+        <div class="cab">
+          <h2 id="fNom"></h2>
+          <span id="fMed"></span
+          ><button class="ic" id="fX" aria-label="Soltar">
+            <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <div class="acts" id="acts">
+          <button data-a="girar" title="Girar (R)">
+            <svg class="i" viewBox="0 0 24 24"><path d="M20 5v5h-5M19.4 10a8 8 0 1 0 .6 5" /></svg>Girar
+          </button>
+          <button data-a="abrir">
+            <svg class="i" viewBox="0 0 24 24"><path d="M5 21V4h9v17M3 21h18M14 6l5 2v11l-5 2M11 12.5h.01" /></svg
+            ><span>Abrir</span>
+          </button>
+          <button data-a="editar" id="bEditar">
+            <svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" /></svg
+            ><span>Cambiar</span>
+          </button>
+          <button data-a="copiar" title="Duplicar (Ctrl+D)">
+            <svg class="i" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM15 9V4H4v11h5" /></svg>Duplicar
+          </button>
+          <button data-a="quitar" title="Quitar (Supr)">
+            <svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5" /></svg
+            >Quitar
+          </button>
+        </div>
+        <div class="sube" id="campos"></div>
+      </section>
+    </div>
+
+    <dialog id="dDis">
+      <div class="cab">
+        <h2 tabindex="-1">Mis diseños</h2>
+        <button class="ic" data-x aria-label="Cerrar">
+          <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="sube">
+        <button class="btn p" id="nVacio">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>Nuevo diseño vacío
+        </button>
+        <div id="lDis"></div>
+        <div class="pieD">
+          <button class="btn" id="bCmp2">Comparar dos</button><button class="btn" id="bEj2">Añadir un ejemplo</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="dCmp">
+      <div class="cab">
+        <h2 tabindex="-1">Comparar</h2>
+        <button class="ic" data-x aria-label="Cerrar">
+          <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div id="cmpF" role="group" aria-label="Desde dónde se ven los dos"></div>
+      <div class="sube">
+        <section data-l="a">
+          <div class="sl">
+            <select aria-label="Primer diseño"></select
+            ><button class="btn" data-abrir>Abrir</button>
+          </div>
+          <div class="im"></div>
+          <p></p>
+        </section>
+        <section data-l="b">
+          <div class="sl">
+            <select aria-label="Segundo diseño"></select
+            ><button class="btn" data-abrir>Abrir</button>
+          </div>
+          <div class="im"></div>
+          <p></p>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="dShare">
+      <div class="cab">
+        <h2 tabindex="-1">Compartir</h2>
+        <button class="ic" data-x aria-label="Cerrar">
+          <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="sube">
+        <button class="btn p" id="sEnlace" style="width: 100%; min-height: 54px; font-size: 17px">
+          Enviar este diseño por enlace
+        </button>
+        <p class="nota" id="sNota">
+          Quien abra el enlace verá este diseño en su navegador y podrá cambiarlo en su propia copia. No necesita
+          cuenta.
+        </p>
+        <button class="btn" id="sImg" style="width: 100%; min-height: 50px; margin-top: 14px">
+          Guardar imagen de esta vista
+        </button>
+      </div>
+    </dialog>
+    <dialog id="dAv">
+      <div class="cab">
+        <h2 tabindex="-1">Avisos</h2>
+        <button class="ic" data-x aria-label="Cerrar">
+          <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+      <div class="sube" id="lAv"></div>
+    </dialog>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
