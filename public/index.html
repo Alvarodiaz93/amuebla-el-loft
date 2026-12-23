@@ -369,11 +369,23 @@
         width: 21px;
         height: 21px;
       }
+      @media (max-width: 350px) {
+        .sim {
+          font-size: 0;
+          padding: 0 11px;
+        }
+      }
       #bLuz {
         left: 10px;
       }
       #bLuz[aria-pressed='true'] {
         background: #ffd75e;
+      }
+      #bAire {
+        right: 10px;
+      }
+      #bAire[aria-pressed='true'] {
+        background: #bfe6ff;
       }
       #carga {
         position: absolute;
@@ -585,7 +597,8 @@
         height: 47%;
         height: 47dvh;
       }
-      #app[data-sim='luz']:not([data-sel]) #luz {
+      #app[data-sim='luz']:not([data-sel]) #luz,
+      #app[data-sim='aire']:not([data-sel]) #aire {
         display: flex;
       }
       #app:not([data-sim='']) #pie {
@@ -751,6 +764,30 @@
         font-weight: 600;
         padding: 12px 0;
         cursor: pointer;
+      }
+      .simula .ops {
+        margin-top: 6px;
+      }
+      .simula .dice {
+        padding: 12px 0 8px;
+        line-height: 1.35;
+      }
+      .simula[data-calcula] :is(.medidas, .dice) {
+        opacity: 0.35;
+      }
+      .escala {
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        font-size: 13px;
+        color: var(--sua);
+        padding: 16px 0 6px;
+      }
+      .escala i {
+        flex: 0 0 100%;
+        height: 8px;
+        border-radius: 4px;
+        margin-bottom: 3px;
       }
       .simula .nota {
         color: var(--sua);
@@ -1385,6 +1422,13 @@
               /></svg
             >Luz
           </button>
+          <button class="flota sim" id="bAire" aria-pressed="false">
+            <svg class="i" viewBox="0 0 24 24">
+              <path
+                d="M3 9h11a2.800 2.800 0 1 0-2.700-3.600M3 13.500h15.500a2.800 2.800 0 1 1-2.700 3.600M3 18h7a2.300 2.300 0 1 1-2.200 3"
+              /></svg
+            >Aire
+          </button>
           <button class="flota" id="aviso" hidden><i></i><span></span></button>
           <button class="flota" id="todo" hidden>Ver entero</button>
           <p id="pista" role="status"></p>
@@ -1400,6 +1444,7 @@
       </div>
 
       <section class="simula" id="luz" aria-label="Luz según la hora"></section>
+      <section class="simula" id="aire" aria-label="Corrientes de aire"></section>
       <button id="velo" tabindex="-1" aria-label="Cerrar"></button>
       <section id="cat" aria-label="Añadir mueble">
         <div class="cab">

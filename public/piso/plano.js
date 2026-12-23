@@ -22,6 +22,8 @@ export const PLANO = {
     [0, 5.6],
   ],
 
+  // extractores que se pueden encender al simular el aire, con su caudal en m³/h. Las campanas de cocina van aparte
+  extractores: [{ nombre: 'Extractor del baño', caudal: 90, x: 1.6, y: 2.5, z: 4.9 }],
   // zonas en las que se mide la luz y el aire. «pide»: los lux que suele hacer falta tener sobre la mesa
   zonas: [
     { nombre: 'Entrada', pide: 100, x0: 0, x1: 3, z0: 0, z1: 3.5 },

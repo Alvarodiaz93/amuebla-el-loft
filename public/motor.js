@@ -9,6 +9,7 @@ import * as THREE from './three.module.min.js';
 import { LOFT, geometriaFija, superficies, caras, seVen, enSala, corta } from './piso.js';
 import { TIPOS, geometria } from './muebles.js';
 import { Luz, azarDe, lum, CIELO, INTENSIDAD } from './luz.js';
+import { Estelas } from './estelas.js';
 
 const COMUN = /* glsl */ `
 precision highp float; precision highp int; precision highp sampler2DShadow; precision highp sampler3D;
@@ -1013,8 +1014,68 @@ export class Motor {
     this._sombras(t);
     this._sombraSol(k);
   }
+  // ---------- aire ----------
+  // campo y minutos por celda, de aire.js; null para quitarlo
+  ponAire(campo, min) {
+    if (!campo) this.aire = null;
+    else (this.aire = this.estelas ||= new Estelas(this.movil ? 380 : 620, this.U)).pon(campo, min);
+    this.tocar();
+  }
+  // las estelas van encima de la imagen ya acabada. Para que pasen por detrás de los muebles hace falta la profundidad,
+  // que se dibuja aparte y sin color
+  _aire(v, w, h, dt) {
+    const r = this.r,
+      U = this.U;
+    if (!this.puesta && this.n > 1) this._copia(this.rtB, null, 1, w, h);
+    else if (!this.puesta) this._dibujar(null, v, w, h, [0, 0]);
+    this.mFondoZ ||= new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      side: THREE.DoubleSide,
+      colorWrite: false,
+      // un poco más lejos, para que el tinte del suelo no parpadee contra el propio suelo
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 4,
+      uniforms: { uVP: U.uVP },
+      vertexShader:
+        'precision highp float; in vec3 position; in vec4 aMat; flat out float k; uniform mat4 modelMatrix; uniform mat4 uVP; void main(){ k=aMat.x; gl_Position=uVP*modelMatrix*vec4(position,1.); }',
+      // las cortinas finas y los cristales dejan ver lo que hay detrás
+      fragmentShader:
+        'precision highp float; flat in float k; out vec4 o; void main(){ if(k>15.5&&k<17.5) discard; o=vec4(1.); }',
+    });
+    U.uVP.value.copy(v.VP);
+    U.uRes.value.set(w, h);
+    r.setRenderTarget(null);
+    r.setViewport(0, 0, w, h);
+    r.clear(false, true, false);
+    const foto = v.modo === 'foto';
+    if (foto) {
+      r.setScissor(...[v.caja[0] * w / v.sw, (v.sh - v.caja[1] - v.caja[3]) * h / v.sh, v.caja[2] * w / v.sw, v.caja[3] * h / v.sh].map(Math.round)); // prettier-ignore
+      r.setScissorTest(true);
+    }
+    for (const esc of [this.escF, this.escM]) {
+      esc.overrideMaterial = this.mFondoZ;
+      r.render(esc, this.cam);
+      esc.overrideMaterial = null;
+    }
+    this.aire.mat.uniforms.uGrueso.value = Math.max(1, w / (this.lienzo.clientWidth || w)) * 1.55;
+    // a quien pide menos movimiento se le enseñan las estelas quietas
+    this.calma ??= matchMedia('(prefers-reduced-motion:reduce)').matches;
+    if (!this.calma) this.aire.paso(dt);
+    else if (this.aire.nuevo) for (let i = 0; i < 90; i++) this.aire.paso(0.04);
+    this.aire.nuevo = false;
+    r.render(this.aire.esc, this.cam);
+    if (foto) r.setScissorTest(false);
+  }
   // un fotograma; devuelve false cuando la imagen ya está acabada
-  fotograma(v, w, h, vivo) {
+  fotograma(v, w, h, vivo, dt = 0) {
+    this.puesta = false; // si en este fotograma ya se ha dibujado la imagen en pantalla
+    const sigue = this._imagen(v, w, h, vivo);
+    if (!this.aire) return sigue;
+    this._aire(v, w, h, dt);
+    return sigue || !this.calma;
+  }
+  _imagen(v, w, h, vivo) {
     if (this.n === 0) {
       if (this.sucioSombra) {
         this._pies();
@@ -1026,6 +1087,7 @@ export class Motor {
         this.s0 = true;
       } else this._luces(this.lote0);
       this._dibujar(null, v, w, h, [0, 0]);
+      this.puesta = true;
       this.n = 1;
       return true;
     }
@@ -1037,7 +1099,10 @@ export class Motor {
     const j = HALTON[(this.n - 1) % 16];
     this._dibujar(this.rtA, v, w, h, [j[0] - 0.5, j[1] - 0.5], this.n);
     this._copia(this.rtA, this.rtB, 1 / this.n);
-    if (this.n >= 3) this._copia(this.rtB, null, 1, w, h);
+    if (this.n >= 3 || this.aire) {
+      this._copia(this.rtB, null, 1, w, h);
+      this.puesta = true;
+    }
     this.n++;
     return this.n <= this.lotes;
   }

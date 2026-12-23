@@ -19,6 +19,7 @@ import { aMundo, aLocal, poli, envuelve, acerca, coloca } from './sitio.js';
 import { EJEMPLOS } from './piso/ejemplos.js';
 import { nuevoId, cm, tope, num, sanear, deEjemplo, codificar, descodificar } from './disenos.js';
 import { panelLuz, sanearLuz } from './panel-luz.js';
+import { panelAire, sanearAire } from './panel-aire.js';
 
 const $ = s => document.querySelector(s),
   $$ = s => [...document.querySelectorAll(s)];
@@ -36,8 +37,8 @@ const CLAVE = 'amuebla:' + LOFT.id,
 
 // ---------- estado ----------
 // panel: '' | 'cat' | 'editar'. silla: cuál de las sillas de la mesa elegida. ver: solo mirar, no se puede cambiar nada
-// sim: qué simulación tiene el panel abierto, '' | 'luz'. luz: su hora y sus ajustes, y si está puesta
-const E = { dis: [], cur: '', modo: '3d', foto: FOTOS[0]?.id, sel: null, silla: null, panel: '', ver: false, sim: '', luz: { si: false } }; // prettier-ignore
+// sim: qué simulación tiene el panel abierto, '' | 'luz' | 'aire'. luz y aire: sus ajustes y si están puestas
+const E = { dis: [], cur: '', modo: '3d', foto: FOTOS[0]?.id, sel: null, silla: null, panel: '', ver: false, sim: '', luz: { si: false }, aire: { si: false } }; // prettier-ignore
 const D = () => E.dis.find(d => d.id === E.cur) || E.dis[0],
   sel = () => E.sel && D().muebles.find(m => m.id === E.sel),
   sillasDe = m => TIPOS[m.tipo].sillas?.(m.p) || [];
@@ -48,6 +49,7 @@ function leer() {
   } catch {}
   const l = (g?.dis || []).map(sanear).filter(Boolean);
   E.luz = { ...sanearLuz(g?.luz), si: false };
+  E.aire = { ...sanearAire(g?.aire), si: false };
   if (l.length) {
     E.dis = l;
     E.cur = l.some(d => d.id === g.cur) ? g.cur : l[0].id;
@@ -63,7 +65,7 @@ function escribir() {
   try {
     localStorage.setItem(
       CLAVE,
-      JSON.stringify({ dis: E.dis, cur: E.cur, modo: E.modo, foto: E.foto, ver: E.ver, luz: E.luz }),
+      JSON.stringify({ dis: E.dis, cur: E.cur, modo: E.modo, foto: E.foto, ver: E.ver, luz: E.luz, aire: E.aire }),
     );
   } catch {}
 }
@@ -97,6 +99,7 @@ function ir(n) {
 // ---------- vistas ----------
 let motor,
   luz,
+  aire,
   pend = false,
   vivo = false,
   escala = 1,
@@ -213,6 +216,7 @@ function tick(t) {
   pend = false;
   if (!motor || document.hidden || sw < 10) return;
   if (G?.t === 'mueve' && G.act) paso();
+  const seg = (t - tAnt) / 1000;
   if (vivo) {
     const dt = t - tAnt;
     if (dt > 45 && dt < 400) escala = Math.max(0.5, escala - 0.07);
@@ -226,7 +230,7 @@ function tick(t) {
     motor.r.setSize(w, h, false);
     motor.tocar();
   }
-  if (motor.fotograma(vista(), w, h, vivo) && !vivo) pedir();
+  if (motor.fotograma(vista(), w, h, vivo, Math.min(0.1, seg)) && (!vivo || motor.aire)) pedir();
 }
 function redibuja(sombra) {
   motor?.tocar(sombra);
@@ -254,6 +258,7 @@ function montar() {
     }
   D().muebles.forEach(m => pintarMueble(m));
   luz?.rehace();
+  aire?.rehace();
 }
 function revisar() {
   resumen = comprobar(D().muebles);
@@ -265,6 +270,7 @@ function tras() {
   hito();
   revisar();
   luz.rehace();
+  aire.rehace();
   escribir();
   pintar();
   redibuja(true);
@@ -1080,6 +1086,7 @@ function pintar(arriba) {
   app.toggleAttribute('data-cat', E.panel === 'cat');
   app.dataset.sim = E.sim;
   $('#bLuz').setAttribute('aria-pressed', E.luz.si);
+  $('#bAire').setAttribute('aria-pressed', E.aire.si);
   $('#nomDis').textContent = D().nombre;
   $('#bCmp').hidden = E.dis.length < 2;
   $('#deshacer').disabled = H.i <= 0;
@@ -1285,9 +1292,9 @@ function simular(cual) {
   if (E.panel === 'editar') cerrarEditar();
   E.panel = '';
   E.sim = E.sim === cual ? '' : cual;
-  if (E.sim === 'luz' && !E.luz.si) {
-    E.luz.si = true;
-    luz.pon(E.luz);
+  if (E.sim && !E[E.sim].si) {
+    E[E.sim].si = true;
+    (E.sim === 'luz' ? luz : aire).pon(E[E.sim]);
   }
   if (E.sim) elegir(null);
   escribir();
@@ -1295,6 +1302,7 @@ function simular(cual) {
   medir();
 }
 $('#bLuz').onclick = () => motor && simular('luz');
+$('#bAire').onclick = () => motor && simular('aire');
 const ponerPaneles = () => {
   luz = panelLuz($('#luz'), {
     motor,
@@ -1319,6 +1327,18 @@ const ponerPaneles = () => {
       E.luz.si = false;
       luz.pon(null);
       simular('luz');
+    },
+  });
+  aire = panelAire($('#aire'), {
+    motor,
+    muebles: () => D().muebles,
+    pinta: () => pedir(),
+    guarda: escribir,
+    cierra: () => simular('aire'),
+    quita() {
+      E.aire.si = false;
+      aire.pon(null);
+      simular('aire');
     },
   });
 };

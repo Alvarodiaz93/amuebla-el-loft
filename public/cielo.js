@@ -9,8 +9,8 @@ const G = Math.PI / 180,
   mezcla = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 // lat, lon: sitio. mira: hacia dónde dan las ventanas (0 norte, 90 este, 180 sur, 270 oeste).
-// enfrente: hasta qué ángulo tapa el cielo lo que hay al otro lado de la calle
-export const LUGAR = { lat: 40.4, lon: -3.7, mira: 180, enfrente: 25, ...PLANO.lugar };
+// enfrente: hasta qué ángulo tapa el cielo lo que hay al otro lado de la calle. hora: con la que se empieza
+export const LUGAR = { lat: 40.4, lon: -3.7, mira: 180, enfrente: 25, hora: 12, ...PLANO.lugar };
 export const ESTACIONES = {
   invierno: ['Invierno', 355, 1],
   primavera: ['Primavera', 80, 1],
@@ -100,6 +100,9 @@ export function cielo(e, ventanas, lugar = LUGAR) {
     n = [...ventanas].sort((a, b) => b.w * b.h - a.w * a.h)[0]?.n || [0, 0, -1],
     r = az - e.mira + Math.atan2(-n[0], n[2]) / G,
     dir = [cos(alt) * sen(r), sen(alt), -cos(alt) * cos(r)];
+  // si llega muy de lado, lo paran el grueso del muro, las rejas y las fachadas vecinas, y el cristal lo refleja
+  const deFrente = tope((-(dir[0] * n[0] + dir[2] * n[2]) / Math.max(0.05, cos(alt)) - 0.1) / 0.3, 0, 1),
+    roza = deFrente * deFrente * (3 - 2 * deFrente);
   const ven = ventanas.map(v => {
     // «fuera» es la normal de la fachada, hacia la calle
     const fuera = [-v.n[0], -v.n[2]],
@@ -121,13 +124,13 @@ export function cielo(e, ventanas, lugar = LUGAR) {
     ven,
     calle,
     // el sol entra si está por encima de lo que tapa el edificio de enfrente. Esa altura baja al mirar de lado
-    sol: directa > 300 ? cSol.map(v => v * directa * 0.72) : null,
+    sol: directa > 300 && roza > 0 ? cSol.map(v => v * directa * 0.72 * roza) : null,
     tapa: fuera => {
       const c = (dir[0] * fuera[0] + dir[2] * fuera[1]) / Math.max(0.02, cos(alt));
       return c <= 0.02 || Math.tan(alt * G) < Math.tan(th * G) * c;
     },
     // color del ambiente ahí fuera, para el fondo y para lo que se ve por la ventana en las fotos
-    tinte: alt > 8 ? [1, 1, 1] : mezcla(alt > 0 ? [1, 0.8, 0.62] : [0.5, 0.66, 1], [1, 1, 1], tope(alt / 8, 0, 1)),
+    tinte: alt > 8 ? [1, 1, 1] : mezcla(alt > 0 ? [1, 0.75, 0.64] : [0.5, 0.66, 1], [1, 1, 1], tope(alt / 8, 0, 1)),
   };
 }
 export function texto(e, lugar = LUGAR) {

@@ -24,7 +24,9 @@ const color = alt => {
 const dia = est =>
   `linear-gradient(90deg,${Array.from({ length: 49 }, (_, i) => color(sol(i / 2, est).alt)).join(',')})`;
 
-export const deFabrica = () => ({ h: 12, est: estacionDe(new Date()), nub: false, mira: LUGAR.mira, enf: LUGAR.enfrente }); // prettier-ignore
+// «de»: con qué orientación se guardó. Si la del plano ha cambiado desde entonces, manda la del plano
+const DE = LUGAR.mira + '/' + LUGAR.enfrente;
+export const deFabrica = () => ({ h: LUGAR.hora, est: estacionDe(new Date()), nub: false, mira: LUGAR.mira, enf: LUGAR.enfrente, de: DE }); // prettier-ignore
 export function sanearLuz(l) {
   const d = deFabrica();
   if (!l || typeof l !== 'object') return d;
@@ -32,8 +34,9 @@ export function sanearLuz(l) {
     h: l.h >= 0 && l.h <= 24 ? +l.h : d.h,
     est: ESTACIONES[l.est] ? l.est : d.est,
     nub: !!l.nub,
-    mira: RUMBOS.some(r => r[0] === l.mira) ? l.mira : d.mira,
-    enf: ENFRENTE.some(r => r[0] === l.enf) ? l.enf : d.enf,
+    mira: l.de === DE && RUMBOS.some(r => r[0] === l.mira) ? l.mira : d.mira,
+    enf: l.de === DE && ENFRENTE.some(r => r[0] === l.enf) ? l.enf : d.enf,
+    de: DE,
   };
 }
 
