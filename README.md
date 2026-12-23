@@ -42,7 +42,7 @@ pruebas/                pruebas automáticas
 ## Poner otro piso
 
 1. Escribe las medidas en `public/piso/plano.js`. Vale cualquier contorno, también en L o con paredes oblicuas. Cambia también su `id`: los diseños guardados y los enlaces van ligados a él.
-   Admite ventanas (también las que se abren hacia dentro), puertas abatibles y correderas, cuartos cerrados, columnas, vigas y techos bajos, radiadores y cocinas rectas o en L. Con `divide` se indica dónde aparecen los separadores nuevos.
+   Admite ventanas (también las que se abren hacia dentro), puertas abatibles y correderas, cuartos cerrados, columnas, vigas y techos bajos, radiadores y cocinas rectas o en L. Con `sitios` se propone dónde aparece cada mueble nuevo, en orden de preferencia.
 2. Deja las fotos en `originales/` (no se suben al repositorio) y ejecuta `npm install` y `npm run fotos`. Las endereza, las reduce y les quita los datos ocultos, incluida la ubicación.
 3. Marca de seis a ocho puntos por foto en `herramientas/puntos.js` y ejecuta `npm run encajar`. Muestra el error en centímetros y crea `herramientas/salida/encaje.html`, con las líneas del plano sobre cada foto.
 4. `npm test` comprueba que todo es coherente.

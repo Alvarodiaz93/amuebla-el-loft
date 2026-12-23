@@ -1,5 +1,5 @@
 import { Motor, vistaFoto, vistaPlanta, vistaMaqueta, encuadre, anguloInicial, proyectar, rayo } from './motor.js';
-import { LOFT, corta as cortaFijo } from './piso.js';
+import { LOFT, seVen, corta as cortaFijo } from './piso.js';
 import { FOTOS } from './piso/fotos.js';
 import { TIPOS, GRUPOS, ORDEN, ACABADOS, TELAS, completar, geometria, partes, usos } from './muebles.js';
 import {
@@ -100,9 +100,9 @@ const zAct = () => (E.modo === 'foto' ? ZF[E.foto] : Z[E.modo]),
   vertical = () => sh > sw * 1.05,
   editando = () => E.panel === 'editar' && !ancha.matches,
   SUP = () => (editando() ? 0 : 58); // SUP: alto de las pestañas
-function vista(modo = E.modo, w = sw, h = sh, z) {
+function vista(modo = E.modo, w = sw, h = sh, z, foto = E.foto) {
   return modo === 'foto'
-    ? vistaFoto(motor, E.foto, w, h, z || ZF[E.foto], AZUL)
+    ? vistaFoto(motor, foto, w, h, z || ZF[foto], AZUL)
     : modo === 'plano'
       ? vistaPlanta(w, h, z || Z.plano, AZUL, z ? 0 : SUP())
       : vistaMaqueta(w, h, z || Z['3d'], AZUL, z ? 0 : SUP());
@@ -359,6 +359,14 @@ function enPantalla(m, v) {
         }
       }
   return q;
+}
+// qué parte de un mueble queda a la vista, de 0 a 1. En una foto cuenta la foto entera, y nada si hay una pared delante
+function aLaVista(m, v) {
+  const q = enPantalla(m, v),
+    [x, y, w, h] = v.caja || [0, 0, sw, sh],
+    parte = (a, b, c, d) => Math.max(0, Math.min(b, d) - Math.max(a, c)) / Math.max(1, b - a);
+  if (!q || (v.modo === 'foto' && !seVen(v.ojo, [m.x, (m.p.y || 0) + m.p.h / 2, m.z]))) return 0;
+  return parte(q[0], q[2], x, x + w) * parte(q[1], q[3], y, y + h);
 }
 const fuera = (q, x, y) => Math.hypot(Math.max(q[0] - x, 0, x - q[2]), Math.max(q[1] - y, 0, y - q[3]));
 function tocado(x, y, dedo) {
@@ -663,17 +671,38 @@ function elegir(id) {
 function anadir(tipo) {
   const m = { id: nuevoId(), tipo, x: LOFT.centro[0], z: LOFT.centro[1], giro: 0, p: completar(tipo) };
   E.panel = '';
-  const v = vista(),
-    ve = (x, z) => {
-      const q = proyectar(v, [x, 0.2, z], sw, sh);
-      return q.w > 0.8 && q.x > sw * 0.06 && q.x < sw * 0.94 && q.y > sh * 0.1 && q.y < sh * 0.96;
-    };
-  Object.assign(m, hueco(m, D().muebles, ve));
+  const foto = E.modo === 'foto',
+    entera = f => vista('foto', sw, sh, { k: 1, x: 0, y: 0 }, f),
+    v = foto ? entera(E.foto) : vista();
+  Object.assign(
+    m,
+    hueco(m, D().muebles, c => aLaVista(c, v)),
+  );
   D().muebles.push(m);
   pintarMueble(m);
   E.sel = m.id;
+  // si en esta foto no hay sitio para él, se pasa a la que mejor lo enseña
+  let otra = foto && aLaVista(m, v) < 0.3;
+  if (otra) {
+    const [k, f] = FOTOS.map(f => [aLaVista(m, entera(f.id)), f.id]).sort((a, b) => b[0] - a[0])[0];
+    if (k < 0.3) modo('3d');
+    else {
+      otra = f !== E.foto;
+      E.foto = f;
+      fotoSel();
+    }
+  }
+  // en el móvil la foto no cabe entera: se corre lo justo para que se vea lo que se acaba de poner
+  const q = E.modo === 'foto' && enPantalla(m, vista()),
+    mete = (a, b, l) => (b - a > l - 24 ? (l - a - b) / 2 : a < 12 ? 12 - a : b > l - 12 ? l - 12 - b : 0);
+  if (q) {
+    zAct().x += mete(q[0], q[2], sw);
+    zAct().y += mete(q[1], q[3], sh);
+    limites();
+  }
   tras();
-  if (!E.usado) pista('Arrástralo para colocarlo', 7000);
+  if (otra) pista('En la otra foto no cabía, aquí se ve mejor', 5000);
+  else if (!E.usado) pista('Arrástralo para colocarlo', 7000);
   return m;
 }
 function quitar(m) {
@@ -1356,8 +1385,10 @@ async function recibir() {
   }
 }
 let enlace = '';
+// incrustada en otra página no hay dirección que enviar ni se pueden guardar archivos
+$('#bShare').hidden = window.top !== window.self;
 $('#bShare').onclick = async () => {
-  const web = /^https?:$/.test(location.protocol) && window.top === window.self; // incrustada en otra página, su dirección no sirve para compartir
+  const web = /^https?:$/.test(location.protocol);
   $('#sEnlace').hidden = !web;
   $('#sNota').textContent = web
     ? 'Quien abra el enlace verá este diseño en su navegador y podrá cambiarlo en su propia copia. No necesita cuenta.'

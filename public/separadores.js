@@ -18,12 +18,13 @@ const DISENOS = {
 };
 const GRUESO = 0.018; // de cada listón girado
 const enPlanta = p => (Math.min(85, Math.max(5, +p.giroL || 45)) * Math.PI) / 180;
+const sentido = p => (p.ladoL === 'der' ? -1 : 1); // desde qué lado dejan ver; vale igual por delante que por detrás
 // piezas de un periodo: centro x, z, medio ancho, medio grueso y giro
 export function seccion(p) {
   const { liston: l, sep, d } = p;
   if (p.dis === 'girados') {
     const a = enPlanta(p);
-    return { paso: l * Math.cos(a) + GRUESO * Math.sin(a) + sep, piezas: [[0, 0, l / 2, GRUESO / 2, a]] };
+    return { paso: l * Math.cos(a) + GRUESO * Math.sin(a) + sep, piezas: [[0, 0, l / 2, GRUESO / 2, a * sentido(p)]] };
   }
   if (p.dis === 'doble') {
     const g = Math.min(0.02, d / 3),
@@ -62,7 +63,7 @@ function hueco(p) {
   return (p.sep / paso) ** (p.dis === 'cuadricula' ? 2 : 1);
 }
 // Qué deja pasar un panel del suelo al techo, contando la parte ciega de abajo y lo que queda libre encima. Es una estimación:
-// la luz es la que cruza en cualquier dirección más parte de la que rebota en las piezas
+// la luz es la que cruza en cualquier dirección más parte de la que rebota en las piezas, y lo que tapa es respecto a su propio alto
 export function calado(p, techo) {
   const s = seccion(p);
   let t = 0,
@@ -82,7 +83,7 @@ export function calado(p, techo) {
   const h = Math.min(p.h, techo),
     b = Math.min(p.bajo || 0, h),
     todo = v => ((h - b) * v + techo - h) / techo;
-  return { luz: todo(luz), aire: todo(aire), tapa: 1 - vista };
+  return { luz: todo(luz), aire: todo(aire), tapa: h ? (b + (h - b) * (1 - vista)) / h : 0 };
 }
 
 export function separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, TECHO }) {
@@ -265,12 +266,13 @@ export function separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, 
       nombre: 'Panel fijo',
       separa: true,
       muro: true,
-      def: { w: 1.8, altura: 'techo', h: TECHO, dis: 'listones', ...DISENOS.listones, giroL: '45', bajo: 0, marco: true, color: 'roble', tela: 'crudo' }, // prettier-ignore
+      def: { w: 1.8, altura: 'techo', h: TECHO, dis: 'listones', ...DISENOS.listones, giroL: '45', ladoL: 'izq', bajo: 0, marco: true, color: 'roble', tela: 'crudo' }, // prettier-ignore
       campos: [
         ops('dis', 'Diseño', [['listones', 'Listones'], ['girados', 'Listones girados'], ['doble', 'Doble fila'], ['horizontal', 'Horizontales'], ['cuadricula', 'Cuadrícula'], ['cuerdas', 'Cuerdas'], ['tela', 'Tela']]), // prettier-ignore
         med('w', 'Largo', 0.3, 7),
         ...ALTURA,
         ops('giroL', 'Giro de los listones', [['30', 'Más cerrados'], ['45', 'A medias'], ['65', 'Más abiertos']], p => p.dis === 'girados'), // prettier-ignore
+        ops('ladoL', 'Dejan ver desde', [['izq', 'La izquierda'], ['der', 'La derecha']], p => p.dis === 'girados'), // prettier-ignore
         { ...med('sep', 'Hueco entre piezas', 0.005, 0.3), si: p => p.dis !== 'tela' },
         { ...med('liston', 'Ancho de cada pieza', 0.01, 0.2), si: p => p.dis !== 'tela' && p.dis !== 'cuerdas' },
         { ...med('d', 'Grosor', 0.02, 0.2), si: p => p.dis !== 'girados' },

@@ -141,6 +141,10 @@ test('cada diseño del panel fijo y del biombo se dibuja y declara lo que deja p
   assert.ok(calado(panel({ dis: 'listones', bajo: 1 }), T).luz < recto.luz);
   assert.ok(calado(panel({ dis: 'girados' }), T).tapa > recto.tapa + 0.2);
   assert.equal(calado(panel({ dis: 'doble' }), T).tapa, 1);
+  // la parte ciega cuenta entera en lo que tapa, y el lado hacia el que miran los listones no cambia las cifras
+  assert.ok(Math.abs(calado(panel({ dis: 'listones', bajo: T / 2 }), T).tapa - (1 + recto.tapa) / 2) < 1e-9);
+  const lados = ['izq', 'der'].map(ladoL => calado(panel({ dis: 'girados', ladoL }), T));
+  for (const k of ['luz', 'aire', 'tapa']) assert.ok(Math.abs(lados[0][k] - lados[1][k]) < 1e-9, k);
 });
 test('un panel de dos centímetros también corta el paso', () => {
   for (const x of [6.9, 6.913, 6.925, 6.95])

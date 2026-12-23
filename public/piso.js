@@ -278,7 +278,7 @@ export const LOFT = {
   H,
   contorno: CON,
   convexo,
-  divide: PLANO.divide,
+  sitios: PLANO.sitios || {},
   fijos,
   ventanas,
   muros: exteriores.map(({ a, b, n }) => ({ a, b, n })),

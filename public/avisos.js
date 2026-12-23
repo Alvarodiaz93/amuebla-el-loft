@@ -518,7 +518,7 @@ export function entreParedes(it, otros) {
   return { w, x: +(it.x + ux * c).toFixed(3), z: +(it.z + uz * c).toFixed(3) };
 }
 
-// busca un sitio libre para un mueble nuevo; ve(x, z) dice si ese punto se ve ahora en pantalla
+// busca un sitio libre para un mueble nuevo; ve(m) dice qué parte de él se vería ahora en pantalla, de 0 a 1
 export function hueco(it, otros, ve) {
   const libre = c => {
       const t = comprobar([...otros, c], c.id).avisos;
@@ -529,7 +529,7 @@ export function hueco(it, otros, ve) {
   const punt = (c, extra) => {
     const [w0, z0, w1, z1] = envuelve(c, true);
     if (w0 < -0.01 || z0 < -0.01 || w1 > LOFT.W + 0.01 || z1 > LOFT.D + 0.01) return;
-    cand.push([extra + (ve(c.x, c.z) ? 0 : 3), { ...c, x: +c.x.toFixed(3), z: +c.z.toFixed(3) }]);
+    cand.push([extra + 3 * (1 - ve(c)), { ...c, x: +c.x.toFixed(3), z: +c.z.toFixed(3) }]);
   };
   if (def.pared && !(it.p.y > 0))
     for (const p of LOFT.paredes) {
@@ -562,21 +562,15 @@ export function hueco(it, otros, ve) {
     for (let x = 0.4; x < LOFT.W; x += 0.35)
       for (let z = 0.4; z < LOFT.D; z += 0.35)
         punt({ ...it, x, z, giro: 0 }, Math.hypot(x - LOFT.centro[0], z - LOFT.centro[1]) * 0.12);
-  // si el plano dice por dónde se parte el espacio, un separador nuevo prueba primero ahí
-  if (LOFT.divide && (def.separa || it.tipo === 'biombo')) {
-    const [[ax, az], [bx, bz]] = LOFT.divide,
-      l = Math.hypot(bx - ax, bz - az),
-      u = [(bx - ax) / l, (bz - az) / l];
-    cand.push([
-      -9,
-      {
-        ...it,
-        x: +(ax + (u[0] * it.p.w) / 2).toFixed(3),
-        z: +(az + (u[1] * it.p.w) / 2).toFixed(3),
-        giro: (Math.round((Math.atan2(u[1], u[0]) * 180) / Math.PI) + 360) % 360,
-      },
-    ]);
-  }
+  // si el plano propone sitios para este mueble, se prueban primero: el centro de su espalda y hacia dónde mira.
+  // Para lo que separa espacios es el punto de la pared del que sale y hacia dónde va
+  const lejos = def.separa || it.tipo === 'biombo';
+  [].concat(LOFT.sitios[def.separa ? 'separador' : it.tipo] || []).forEach((s, i) => {
+    const [ux, uz] = aMundo({ x: 0, z: 0, giro: s.giro }, lejos ? 1 : 0, lejos ? 0 : 1),
+      l = (lejos ? it.p.w : it.p.d) / 2,
+      c = { ...it, x: +(s.x + ux * l).toFixed(3), z: +(s.z + uz * l).toFixed(3), giro: s.giro };
+    cand.push([-9 + i + 10 * (1 - ve(c)), c]);
+  });
   cand.sort((a, b) => a[0] - b[0]);
   let mejor = null;
   for (const [e, c] of cand.slice(0, 90)) {
