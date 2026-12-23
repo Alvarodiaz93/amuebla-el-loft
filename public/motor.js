@@ -5,15 +5,15 @@
 // Sobre una foto, los elementos fijos no se dibujan: solo oscurecen la foto donde un mueble quita luz y
 // tapan los muebles que quedan detrás.
 import * as THREE from './three.module.min.js';
-import { LOFT, geometriaFija, superficies, caras, seVen, corta } from './piso.js';
+import { LOFT, geometriaFija, superficies, caras, seVen, enSala, corta } from './piso.js';
 import { TIPOS, geometria } from './muebles.js';
 
 const COMUN = /* glsl */ `
-precision highp float; precision highp int; precision highp sampler2DShadow;
+precision highp float; precision highp int; precision highp sampler2DShadow; precision highp sampler3D;
 #define PI 3.14159265
 uniform vec4 uLP[LUCES]; uniform vec4 uLN[LUCES]; uniform vec3 uLC[LUCES];
 uniform sampler2DShadow uSom; uniform vec2 uZ; uniform float uTan;
-uniform sampler2D uPie; uniform vec3 uCaja; uniform float uRebote; uniform float uSombra;
+uniform sampler2D uPie; uniform vec4 uTabla; uniform float uAlReves; uniform vec3 uCaja; uniform float uRebote; uniform float uSombra;
 float sombra(int i, vec3 p){
   vec3 N=uLN[i].xyz, U=abs(N.y)>.9?vec3(0.,0.,1.):vec3(0.,1.,0.), R=normalize(cross(U,N)), B=cross(N,R), q=p-uLP[i].xyz;
   float z=dot(q,N); if(z<.03) return 1.;
@@ -37,6 +37,12 @@ void luz(vec3 p, vec3 n, vec3 v, float br, out vec3 E, out vec3 E0, out vec3 S){
 uniform vec3 uCara[6]; uniform vec4 uCaraM[6]; uniform vec4 uVenP[VENTANAS]; uniform vec4 uVenU[VENTANAS]; uniform vec4 uVenV[VENTANAS]; uniform vec3 uCielo; uniform float uDirecta;
 vec3 ari(vec3 a, vec3 b){ float x=dot(a,b), y=abs(x), v=(.8543985+(.4965155+.0145206*y)*y)/(3.4175940+(4.1616724+y)*y); return cross(a,b)*(x>0.?v:.5*inversesqrt(max(1.-x*x,1e-7))-v); }
 float ff(vec3 F, vec3 n){ float l=length(F); return max((l*l+dot(F,n))/(l+1.),0.); }
+#ifdef NIVELES
+// pisos que no son una caja: la luz de la habitación vacía sale de una rejilla calculada al cargar, con seis direcciones por punto
+uniform sampler3D uVol;
+vec3 vol(vec3 q, float d){ float y=clamp(q.y*NIVELES,.5,NIVELES-.5); return texture(uVol,vec3(q.x,q.z,(d*NIVELES+y)/(6.*NIVELES))).rgb; }
+vec3 ambiente(vec3 p, vec3 n){ vec3 q=(p+n*.2)/uCaja, s=n*n; return s.x*vol(q,n.x>0.?0.:1.)+s.y*vol(q,n.y>0.?2.:3.)+s.z*vol(q,n.z>0.?4.:5.); }
+#else
 // luz que llega a un punto con la habitación vacía: cada pared, suelo, techo y ventana como un rectángulo luminoso
 vec3 ambiente(vec3 p, vec3 n){
   p=clamp(p,vec3(.02),uCaja-.02); vec3 a=-p, b=uCaja-p;
@@ -50,6 +56,7 @@ vec3 ambiente(vec3 p, vec3 n){
     f=ari(q0,q1)+ari(q1,q2)+ari(q2,q3)+ari(q3,q0); E+=(uCielo*mix(.55,1.2,smoothstep(-.25,.45,l.y))-uCara[int(uVenV[i].w)])*ff(f*sign(dot(f,l)),n); }
   return max(E,vec3(0.));
 }
+#endif
 // luz con muebles = luz de la habitación vacía x parte de las luces que no queda tapada
 vec3 iluminar(vec3 p, vec3 n, vec3 E, vec3 E0){ if(uDirecta>.5) return E; vec3 A=ambiente(p,n), e=A*.12+1e-4; return A*(E+e)/(E0+e); }
 vec3 aLin(vec3 c){ return mix(c/12.92, pow((c+.055)/1.055, vec3(2.4)), step(.04045,c)); }
@@ -67,11 +74,13 @@ vec3 veta(vec3 c, vec3 q, float eje, float s){
   float g=fbm(vec2(u.x*1.7,u.y*26.+w)); vec2 pf=vec2(u.x*7.,u.y*210.); float f=mix(.5,ru(pf),fino(pf));
   float t=.72+.42*g+.16*(f-.5)+(h1(s*91.)-.5)*.10; return c*t*mix(vec3(1.),vec3(1.04,1.,.93),g);
 }
+// uTabla: ancho, largo y desfase entre hileras (negativo: al azar). uAlReves: las tablas corren a lo largo de z
 vec3 parquet(vec2 p, vec3 c){
-  float rw=.145, ln=1.9, r=p.y/rw, fr=floor(r), fy=fract(r), u=p.x/ln+h1(fr*3.7+1.)*7.31, co=floor(u), fx=fract(u);
+  if(uAlReves>.5) p=p.yx;
+  float rw=uTabla.x, ln=uTabla.y, r=p.y/rw, fr=floor(r), fy=fract(r), u=p.x/ln+(uTabla.z<0.?h1(fr*3.7+1.)*7.31:fr*uTabla.z), co=floor(u), fx=fract(u);
   float id=h2(vec2(fr,co)), id2=h2(vec2(co+3.,fr*1.7)); vec2 g=vec2(p.x+id*53.,p.y+id2*31.);
   float b=fbm(vec2(g.x*1.3,g.y*13.)); vec2 pf=vec2(g.x*5.,g.y*200.); float f=mix(.5,ru(pf),fino(pf));
-  c*=(.80+.20*id+.30*b+.14*(f-.5))*(id2<.13?.80:1.);
+  c*=uTabla.z<0.?(.80+.20*id+.30*b+.14*(f-.5))*(id2<.13?.80:1.):.86+.08*id+.24*b+.12*(f-.5); // la madera varía de una tabla a otra; la baldosa, poco
   vec2 e=vec2(min(fx,1.-fx)*ln,min(fy,1.-fy)*rw), w=fwidth(p)+.0008; float j=min(smoothstep(0.,1.,e.x/(.0012+w.x)),smoothstep(0.,1.,e.y/(.0012+w.y)));
   return c*mix(1.-.55*clamp(.0022/max(w.x,w.y),0.,1.),1.,j);
 }
@@ -91,6 +100,7 @@ vec3 material(float k, vec3 c, vec3 q, vec3 pm, vec3 n, float eje, float s){
   if(k<10.5&&k>9.5) return n.y>.5?parquet(pm.xz,c):c*.6;
   if(k<11.5&&k>10.5) return abs(n.y)>.5?c*.7:ladrillo(vec2(q.x+q.z,q.y),c);
   if(k<16.5&&k>14.5) return c*(.93+.14*fbm(vec2(q.x*30.,q.y*1.3)+s*7.));
+  if(k>17.5){ vec2 u=abs(n.y)>.5?pm.xz:abs(n.x)>.5?pm.zy:pm.xy; float f=abs(fbm(u*1.3+fbm(u*2.1)*1.6)-.5), g=abs(fbm(u*3.1+9.+fbm(u*4.)*1.2)-.5); return c*(1.-.34*smoothstep(.035,0.,f)-.16*smoothstep(.02,0.,g)-.05*fbm(u*2.)); }
   if(k<13.5&&k>12.5){ vec2 u=abs(n.y)>.5?pm.xz:abs(n.x)>.5?pm.zy:pm.xy; return c*(.72+.42*fbm(u*3.)+.14*fbm(u*37.)); }
   return c;
 }
@@ -116,26 +126,30 @@ const FRAG =
   COMUN +
   /* glsl */ `
 in vec3 vP; in vec3 vN; in vec3 vQ; in vec3 vC; flat in vec4 vM; out vec4 oC;
-uniform vec3 uOjo; uniform vec4 uOrto; uniform vec3 uExpo; uniform vec3 uPlano; uniform float uAlfa; uniform float uRelleno; uniform float uPaso; uniform float uVelo;
+uniform vec3 uOjo; uniform vec4 uOrto; uniform vec3 uExpo; uniform vec4 uPend; uniform vec3 uPlano; uniform float uAlfa; uniform float uRelleno; uniform float uMedia; uniform float uPaso; uniform float uVelo;
 // grano que cambia en cada pasada: al acumularlas, lo que descarta parte de los píxeles se ve translúcido
 float grano(){ return fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+uPaso*.61803399); }
 void main(){
   vec3 v=uOrto.w>.5?uOrto.xyz:normalize(uOjo-vP), n=normalize(vN); float k=vM.x, br=vM.y;
   if(uVelo>.5&&grano()>mix(1.,.2,smoothstep(.7,1.5,vP.y))) discard; // en la maqueta, lo que separa espacios se desvanece hacia arriba
   if(k>13.5&&k<14.5){ oC=vec4(uPlano,uAlfa); return; }
-  if(k>16.5){ if(uPaso<.5||grano()>.16) discard; } else if(k>15.5&&grano()>.62) discard; // vidrio y visillo
+  if(k>16.5&&k<17.5){ if(uPaso<.5||grano()>.16) discard; } else if(k>15.5&&k<16.5&&grano()>.62) discard; // vidrio y visillo
   bool tela2=k>14.5&&k<16.5; if((tela2||k>6.5&&k<7.5)&&dot(n,v)<0.) n=-n; // hojas y cortinas: dos caras
   vec3 c=material(k,vC,vQ,vP,n,vM.z,vM.w), E,E0,S, L;
   luz(vP,n,v,(k>.5&&k<1.5)?br:br,E,E0,S);
-  E=iluminar(vP,n,E,E0); if(tela2) E=E*.82+ambiente(vP,-n)*(k>15.5?.42:.16); if(uRelleno>0.) E=mix(E,vec3(dot(E,vec3(.33))),.62)+uRelleno; if(vP.y<.03&&n.y>.8) E*=pie(vP,k>9.5);
+  E=iluminar(vP,n,E,E0); if(tela2) E=E*.82+ambiente(vP,-n)*(k>15.5?.42:.16); if(uRelleno>0.){ E=mix(E,vec3(dot(E,vec3(.33))),.62)+uRelleno;
+#ifdef NIVELES
+    E*=pow(max(dot(E,vec3(.33)),1e-4)/uMedia,-.5); // un piso profundo tiene mucha diferencia entre la ventana y el fondo: en la maqueta se suaviza
+#endif
+  } if(vP.y<.03&&n.y>.8) E*=pie(vP,k>9.5);
   L=c*E;
-  if(k>16.5) L=entorno(vP,reflect(-v,n))+S; else if(k>5.5&&k<6.5) L=vC*(E*.55+dot(E0,vec3(.33))*.35+uCara[5]*.28);
+  if(k>16.5&&k<17.5) L=entorno(vP,reflect(-v,n))+S; else if(k>5.5&&k<6.5) L=vC*(E*.55+dot(E0,vec3(.33))*.35+uCara[5]*.28);
   else if(k>3.5&&k<4.5) L=entorno(vP,reflect(-v,n))*.86+c*E*.05;
   else { float fr=.04+.96*pow(1.-max(dot(n,v),0.),5.);
     if(k>4.5) { if(k<5.5) L=c*E+entorno(vP,reflect(-v,n))*(fr*.8+.012); else L+=S*.5; }
     else if(k>2.5&&k<3.5) L=c*E*.45+vC*(entorno(vP,reflect(-v,n))*br*.8+S*2.);
     else L+=S+(br>.45?entorno(vP,reflect(-v,n))*fr*br*.6:vec3(0.)); }
-  oC=vec4(aSRGB(altas(L*uExpo)),uAlfa);
+  oC=vec4(aSRGB(altas(L*uExpo*exp(clamp(dot(vP.xz-uPend.zw,uPend.xy),-.7,.7)))),uAlfa);
 }`;
 
 // la foto, oscurecida donde los muebles quitan luz
@@ -145,10 +159,10 @@ const FRAG_FOTO =
 in vec3 vP; in vec3 vN; in vec3 vQ; in vec3 vC; flat in vec4 vM; out vec4 oC;
 uniform sampler2D uFoto; uniform vec4 uEnc; uniform vec2 uRes;
 void main(){
-  vec3 n=normalize(vN), E,E0,S; if(vM.x>10.5&&vM.x<13.5&&vM.z>.5) n=vec3(sin(vM.z-1.),0.,cos(vM.z-1.)); // pared: siempre su cara interior
+  vec3 n=normalize(vN), E,E0,S; if((vM.x>17.5||vM.x>10.5&&vM.x<13.5)&&vM.z>.5) n=vec3(sin(vM.z-1.),0.,cos(vM.z-1.)); // pared: siempre su cara interior
   luz(vP,n,vec3(0.,1.,0.),0.,E,E0,S);
   vec2 uv=((gl_FragCoord.xy/uRes*2.-1.)-uEnc.zw)/uEnc.xy*.5+.5;
-  vec3 c=aLin(texture(uFoto,uv).rgb)*clamp(E/max(E0,vec3(1e-5)),0.,1.);
+  vec3 e=ambiente(vP,n)*.05+1e-4, c=aLin(texture(uFoto,uv).rgb)*clamp((E+e)/(E0+e),0.,1.);
   if(vP.y<.03&&n.y>.8) c*=pie(vP,true);
   oC=vec4(aSRGB(c),1.);
 }`;
@@ -273,6 +287,87 @@ class Luz {
       cara(s => s.n[2] < -0.5),
     ];
   }
+  // luz que llega a una rejilla de puntos, en las seis direcciones de los ejes, con el piso vacío
+  volumen(dentro, ve, niveles) {
+    const [W, H, D] = this.caja,
+      nx = Math.max(3, Math.round(W / 0.45)),
+      nz = Math.max(3, Math.round(D / 0.45)),
+      v = new Float32Array(nx * nz * niveles * 6 * 4),
+      en = (i, k, j, d) => ((d * niveles + j) * nz + k) * nx * 4 + i * 4,
+      hecho = new Uint8Array(nx * nz),
+      focos = this.sup.map((s, i) => ({ p: s.p, n: s.n, a: s.a, c: this.B[i] }));
+    for (const w of this.ven)
+      for (let i = 0; i < 4; i++)
+        for (let j = 0; j < 4; j++)
+          focos.push({
+            p: this.en(w, (i + 0.5) / 4, (j + 0.5) / 4),
+            n: w.n,
+            a: (w.w * w.h) / 16,
+            c: CIELO,
+            cielo: true,
+          });
+    for (let k = 0; k < nz; k++)
+      for (let i = 0; i < nx; i++) {
+        const x = ((i + 0.5) / nx) * W,
+          z = ((k + 0.5) / nz) * D;
+        if (!dentro(x, z)) continue;
+        hecho[k * nx + i] = 1;
+        for (const f of focos) {
+          if (!ve([x, 1, z], f.p)) continue;
+          for (let j = 0; j < niveles; j++) {
+            const d = [f.p[0] - x, f.p[1] - ((j + 0.5) / niveles) * H, f.p[2] - z],
+              r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 1e-5,
+              r = Math.sqrt(r2),
+              ce = -(d[0] * f.n[0] + d[1] * f.n[1] + d[2] * f.n[2]) / r;
+            if (ce <= 0) continue;
+            let g = (f.a * ce) / (Math.PI * r2 + f.a) / r;
+            if (f.cielo) {
+              const t = Math.max(0, Math.min(1, (d[1] / r + 0.25) / 0.7));
+              g *= 0.55 + 0.65 * t * t * (3 - 2 * t);
+            }
+            for (let e = 0; e < 3; e++) {
+              const q = en(i, k, j, d[e] > 0 ? e * 2 : e * 2 + 1),
+                m = g * Math.abs(d[e]);
+              v[q] += m * f.c[0];
+              v[q + 1] += m * f.c[1];
+              v[q + 2] += m * f.c[2];
+            }
+          }
+        }
+      }
+    // los puntos de fuera copian a sus vecinos, para que no se cuele oscuridad por las paredes
+    for (let vuelta = 0; vuelta < nx + nz && hecho.includes(0); vuelta++) {
+      const nuevos = [];
+      for (let k = 0; k < nz; k++)
+        for (let i = 0; i < nx; i++) {
+          if (hecho[k * nx + i]) continue;
+          const l = [
+            [i - 1, k],
+            [i + 1, k],
+            [i, k - 1],
+            [i, k + 1],
+            [i - 1, k - 1],
+            [i + 1, k - 1],
+            [i - 1, k + 1],
+            [i + 1, k + 1],
+          ].filter(([a, b]) => a >= 0 && b >= 0 && a < nx && b < nz && hecho[b * nx + a]);
+          if (!l.length) continue;
+          nuevos.push(k * nx + i);
+          for (let q = 0; q < niveles * 6; q++)
+            for (let e = 0; e < 3; e++)
+              v[(q * nz + k) * nx * 4 + i * 4 + e] =
+                l.reduce((t, [a, b]) => t + v[(q * nz + b) * nx * 4 + a * 4 + e], 0) / l.length;
+        }
+      for (const n of nuevos) hecho[n] = 1;
+    }
+    const t = new THREE.Data3DTexture(Uint16Array.from(v, THREE.DataUtils.toHalfFloat), nx, nz, niveles * 6);
+    t.format = THREE.RGBAFormat;
+    t.type = THREE.HalfFloatType;
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.unpackAlignment = 1;
+    t.needsUpdate = true;
+    return t;
+  }
   // un lote de luces repartidas de forma estratificada
   lote(k) {
     const R = azarDe(k * 7919 + 17),
@@ -351,6 +446,7 @@ export class Motor {
     this.lote0 = null;
     this.expoBase = this._expoBase();
     this.relleno = (0.1 * 0.74) / this.expoBase;
+    this.U.uMedia.value = 0.8 / this.expoBase;
   }
 
   _recursos() {
@@ -385,6 +481,8 @@ export class Motor {
       uTan: { value: tan },
       uPie: { value: this.rtP[2].texture },
       uCaja: { value: new THREE.Vector3(LOFT.W, LOFT.H, LOFT.D) },
+      uTabla: { value: new THREE.Vector4(...LOFT.suelo.tabla, 0) },
+      uAlReves: { value: LOFT.suelo.sentido === 'z' ? 1 : 0 },
       uRebote: { value: 0.3 },
       uSombra: { value: 1 },
       uCara: { value: this.luzLoft.caras.map(c => new THREE.Vector3(...c)) },
@@ -393,17 +491,23 @@ export class Motor {
       uCielo: { value: new THREE.Vector3(...CIELO) },
       uDirecta: { value: 0 },
       uRelleno: { value: 0 },
+      uMedia: { value: 1 },
       uPaso: { value: 0 },
       uVP: { value: new THREE.Matrix4() },
       uJit: { value: new THREE.Vector2() },
       uOjo: { value: new THREE.Vector3() },
       uOrto: { value: new THREE.Vector4() },
       uExpo: { value: new THREE.Vector3(1, 1, 1) },
+      uPend: { value: new THREE.Vector4() },
       uFoto: { value: null },
       uEnc: { value: new THREE.Vector4(1, 1, 0, 0) },
       uRes: { value: new THREE.Vector2(1, 1) },
     };
     const def = { LUCES: this.LUCES, LADO: this.LADO, VENTANAS: Math.max(1, LOFT.ventanas.length) };
+    if (!LOFT.convexo) {
+      def.NIVELES = '5.';
+      this.U.uVol = { value: this.luzLoft.volumen(enSala, seVen, 5) };
+    }
     const mat = (frag, extra = {}, u = {}) =>
       new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3,
@@ -444,7 +548,7 @@ export class Motor {
         'precision highp float; in vec3 position; in vec4 aMat; flat out float k; uniform mat4 modelMatrix; uniform vec3 uP,uN; uniform vec2 uZ; uniform float uTan; void main(){ k=aMat.x; vec3 q=(modelMatrix*vec4(position,1.)).xyz-uP, U=abs(uN.y)>.9?vec3(0.,0.,1.):vec3(0.,1.,0.), R=normalize(cross(U,uN)), B=cross(uN,R); float z=dot(q,uN); gl_Position=vec4(dot(q,R)/uTan,dot(q,B)/uTan,uZ.x*z+uZ.y,z); }',
       // el vidrio no da sombra y el visillo, la mitad
       fragmentShader:
-        'precision highp float; flat in float k; out vec4 o; void main(){ if(k>16.5||(k>15.5&&mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)<.5)) discard; o=vec4(1.); }',
+        'precision highp float; flat in float k; out vec4 o; void main(){ if((k>16.5&&k<17.5)||(k>15.5&&k<16.5&&mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)<.5)) discard; o=vec4(1.); }',
     });
     // huella de contacto con el suelo: qué hay justo encima de cada punto
     this.mPie = new THREE.RawShaderMaterial({
@@ -616,13 +720,15 @@ export class Motor {
       );
     f.VP = P.multiply(V);
     f.cam = cam;
-    f.expo = this._expoFoto(f);
+    Object.assign(f, this._expoFoto(f));
     if (this.fotoId === id) this.tocar();
   }
-  // compara las paredes blancas de la foto con la luz calculada: de ahí salen brillo y tono de los muebles
+  // Compara las paredes blancas de la foto con la luz calculada: de ahí salen brillo y tono de los muebles.
+  // El móvil comprime la diferencia entre la ventana y el fondo; «pend» es cuánto cambia el brillo por metro en x y en z
   _expoFoto(f) {
     const L = this.luzLoft,
       r = [[], [], []],
+      sitio = [],
       v = new THREE.Vector4(),
       lin = c => {
         c /= 255;
@@ -646,12 +752,48 @@ export class Motor {
       const j = ((w * f.peq.height) | 0) * f.peq.width + ((u * f.peq.width) | 0),
         px = f.peq.data;
       for (let k = 0; k < 3; k++) r[k].push(lin(px[j * 4 + k]) / L.B[i][k]);
+      sitio.push([s.p[0], s.p[2], Math.log((r[0].at(-1) + r[1].at(-1) + r[2].at(-1)) / 3 + 1e-3)]);
     });
-    if (r[0].length < 6) return [this.expoBase, this.expoBase, this.expoBase];
-    return r.map(l => {
-      l.sort((a, b) => a - b);
-      return l[(l.length * 0.55) | 0];
-    });
+    if (sitio.length < 6) return { expo: [this.expoBase, this.expoBase, this.expoBase], pend: [0, 0, 0, 0] };
+    const media = (l, q) => [...l].sort((a, b) => a - b)[(l.length * q) | 0],
+      cx = media(
+        sitio.map(q => q[0]),
+        0.5,
+      ),
+      cz = media(
+        sitio.map(q => q[1]),
+        0.5,
+      );
+    // recta por mínimos cuadrados, quitando peso a lo que no encaja (un mueble de cocina, un reflejo)
+    let b = [media(sitio.map(q => q[2]), 0.55), 0, 0]; // prettier-ignore
+    for (let it = 0; it < 12; it++) {
+      const M = [0, 0, 0, 0, 0, 0],
+        y = [0, 0, 0];
+      for (const [x, z, l] of sitio) {
+        const f = [1, x - cx, z - cz],
+          e = l - b[0] - b[1] * f[1] - b[2] * f[2],
+          p = 1 / (1 + (e / 0.2) ** 2);
+        M[0] += p;
+        M[1] += p * f[1];
+        M[2] += p * f[2];
+        M[3] += p * f[1] * f[1] + 0.4;
+        M[4] += p * f[1] * f[2];
+        M[5] += p * f[2] * f[2] + 0.4;
+        for (let k = 0; k < 3; k++) y[k] += p * l * f[k];
+      }
+      const s = new THREE.Matrix3().set(M[0], M[1], M[2], M[1], M[3], M[4], M[2], M[4], M[5]).invert();
+      b = new THREE.Vector3(...y).applyMatrix3(s).toArray();
+    }
+    const g = sitio.map(([x, z]) => Math.exp(b[1] * (x - cx) + b[2] * (z - cz)));
+    return {
+      expo: r.map(l =>
+        media(
+          l.map((v, i) => v / g[i]),
+          0.55,
+        ),
+      ),
+      pend: [b[1], b[2], cx, cz],
+    };
   }
 
   // ---------- muebles ----------
@@ -801,6 +943,7 @@ export class Motor {
       U.uFoto.value = f.t;
       U.uEnc.value.set(...v.enc);
       U.uExpo.value.set(...f.expo);
+      U.uPend.value.set(...f.pend);
       this.pant.material = this.mFondo;
       r.render(this.escP, this.cam);
       this.pant.material = this.mCopia;
@@ -811,6 +954,7 @@ export class Motor {
     } else {
       const e = this.expoBase;
       U.uExpo.value.set(e, e, e * 0.985);
+      U.uPend.value.set(0, 0, 0, 0);
       // en la maqueta se quitan los muros que quedan entre la cámara y la sala
       for (const o of Object.values(this.fijo)) {
         o.m.material = this.mFijo;

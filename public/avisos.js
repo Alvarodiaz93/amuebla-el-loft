@@ -165,12 +165,15 @@ export function comprobar(items, solo) {
           l.leve ? `${May(A)} deja poco sitio delante de ${l.nombre}` : `${May(A)} tapa ${l.nombre}`,
           id,
         );
-    if (!['escritorio', 'lampara', 'planta', 'silla', 'cortina'].includes(q.it.tipo))
-      for (const v of LOFT.ventanas)
-        if (q.r.some(r => r.y1 > v.y0 + 0.35 && r.y0 < v.y1 && solape(r.p, v.delante) > 0.05)) {
+    if (q.it.tipo !== 'cortina')
+      for (const v of LOFT.ventanas) {
+        const choca = (zona, y) => q.r.some(r => !r.silla && r.y1 > y && r.y0 < v.y1 && solape(r.p, zona) > 0.05);
+        if (!['escritorio', 'lampara', 'planta', 'silla'].includes(q.it.tipo) && choca(v.delante, v.y0 + 0.35))
           add(1, `${May(A)} tapa una ventana`, id);
-          break;
-        }
+        else if (v.barrido && choca(v.barrido, v.y0 + 0.02)) add(1, `${May(A)} no deja abrir del todo la ventana`, id);
+        else continue;
+        break;
+      }
     // espacio para abrir y usar
     const Z = usos(q.it.tipo, q.it.p),
       faltan = [];
@@ -229,7 +232,9 @@ export function comprobar(items, solo) {
     nx = Math.round(W / h),
     nz = Math.round(D / h),
     oc = new Uint8Array(nx * nz);
-  const llenar = p => {
+  // lo más fino que una celda se engorda para que no se cuele entre dos
+  const llenar = (p, fino) => {
+    const g = fino ? h * 0.52 : 1e-6;
     let a = 9e9,
       b = 9e9,
       c = -9e9,
@@ -240,15 +245,15 @@ export function comprobar(items, solo) {
       c = Math.max(c, x);
       d = Math.max(d, z);
     }
-    for (let j = Math.max(0, Math.floor(b / h)); j < Math.min(nz, Math.ceil(d / h)); j++)
-      for (let i = Math.max(0, Math.floor(a / h)); i < Math.min(nx, Math.ceil(c / h)); i++) {
+    for (let j = Math.max(0, Math.floor((b - g) / h)); j < Math.min(nz, Math.ceil((d + g) / h)); j++)
+      for (let i = Math.max(0, Math.floor((a - g) / h)); i < Math.min(nx, Math.ceil((c + g) / h)); i++) {
         const x = (i + 0.5) * h,
           z = (j + 0.5) * h;
         let dentro = true;
         for (let k = 0; k < p.length; k++) {
           const [x0, z0] = p[k],
             [x1, z1] = p[(k + 1) % p.length];
-          if ((x1 - x0) * (z - z0) - (z1 - z0) * (x - x0) < -1e-6) {
+          if ((x1 - x0) * (z - z0) - (z1 - z0) * (x - x0) < -g * (fino ? Math.hypot(x1 - x0, z1 - z0) : 1)) {
             dentro = false;
             break;
           }
@@ -257,7 +262,10 @@ export function comprobar(items, solo) {
       }
   };
   for (const f of LOFT.fijos) if (f.y0 < 1.9) llenar(f.p);
-  for (const q of P) if (!q.plano) for (const r of q.r) if (!r.blando && r.y0 < 1.9 && r.y1 > 0.12) llenar(r.p);
+  for (const q of P)
+    if (!q.plano)
+      for (const r of q.r)
+        if (!r.blando && r.y0 < 1.9 && r.y1 > 0.12) llenar(r.p, Math.min(r.x1 - r.x0, r.z1 - r.z0) < 0.07);
   const dist = distancias(oc, nx, nz, h),
     cel = ([x, z]) => Math.floor(z / h) * nx + Math.floor(x / h),
     ini = cel(LOFT.entrada);
@@ -554,6 +562,21 @@ export function hueco(it, otros, ve) {
     for (let x = 0.4; x < LOFT.W; x += 0.35)
       for (let z = 0.4; z < LOFT.D; z += 0.35)
         punt({ ...it, x, z, giro: 0 }, Math.hypot(x - LOFT.centro[0], z - LOFT.centro[1]) * 0.12);
+  // si el plano dice por dónde se parte el espacio, un separador nuevo prueba primero ahí
+  if (LOFT.divide && (def.separa || it.tipo === 'biombo')) {
+    const [[ax, az], [bx, bz]] = LOFT.divide,
+      l = Math.hypot(bx - ax, bz - az),
+      u = [(bx - ax) / l, (bz - az) / l];
+    cand.push([
+      -9,
+      {
+        ...it,
+        x: +(ax + (u[0] * it.p.w) / 2).toFixed(3),
+        z: +(az + (u[1] * it.p.w) / 2).toFixed(3),
+        giro: (Math.round((Math.atan2(u[1], u[0]) * 180) / Math.PI) + 360) % 360,
+      },
+    ]);
+  }
   cand.sort((a, b) => a[0] - b[0]);
   let mejor = null;
   for (const [e, c] of cand.slice(0, 90)) {

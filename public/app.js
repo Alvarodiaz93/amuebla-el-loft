@@ -293,6 +293,10 @@ function pintarCapa() {
       L = (a, b, c) =>
         `<path d="M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}" fill="none" stroke-linecap="round" ${c}/>`;
     for (const p of LOFT.puertas) {
+      if (p.corredera) {
+        s += L(P(...p.eje), P(...p.cierre), 'stroke="#14171a" stroke-opacity=".6" stroke-width="2.5"');
+        continue;
+      }
       const e = P(...p.eje),
         a = P(...p.abre),
         c = P(...p.cierre),
@@ -501,7 +505,8 @@ lz.addEventListener('pointermove', e => {
       if (G.boton || G.may) panea(z, z0, dx, dy);
       else {
         z.az = z0.az - dx * 0.007;
-        z.el = z0.el + dy * 0.006;
+        z.el = tope(z0.el + dy * 0.006, 0.12, 1.5);
+        z.d0 = encuadre(sw, sh, z, SUP()); // un piso alargado ocupa más de lado: que siga cabiendo al girarlo
       }
     } else {
       z.x = z0.x + dx;
@@ -913,6 +918,7 @@ function campos(m) {
   return (
     listaAvisos(resumen.avisos.filter(a => a.ids.includes(m.id))).replace(/data-ir="[^"]*"/g, 'disabled') +
     (TIPOS[m.tipo].separa ? '<button class="btn" id="bEntre">Ajustar de pared a pared</button>' : '') +
+    (TIPOS[m.tipo].dato ? `<p class="dato">${TIPOS[m.tipo].dato(m.p)}</p>` : '') +
     TIPOS[m.tipo].campos
       .filter(c => c.k !== 'abierto' && (!c.si || c.si(m.p)))
       .map(c => campo(c, m))
@@ -1351,7 +1357,7 @@ async function recibir() {
 }
 let enlace = '';
 $('#bShare').onclick = async () => {
-  const web = /^https?:$/.test(location.protocol);
+  const web = /^https?:$/.test(location.protocol) && window.top === window.self; // incrustada en otra página, su dirección no sirve para compartir
   $('#sEnlace').hidden = !web;
   $('#sNota').textContent = web
     ? 'Quien abra el enlace verá este diseño en su navegador y podrá cambiarlo en su propia copia. No necesita cuenta.'

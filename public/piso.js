@@ -5,7 +5,8 @@ import { Malla, K, T, RY, mul, lineal } from './malla.js';
 import { PLANO } from './piso/plano.js';
 
 const MURO = 0.16,
-  TABIQUE = 0.1; // grosores en la maqueta
+  TABIQUE = 0.1, // grosores en la maqueta
+  REMETE = 0.004; // para que el canto de un muro no coincida con la cara del siguiente
 const cerca = (a, b) => Math.abs(a - b) < 1e-3;
 const cuadro = (x0, x1, z0, z1) => [
   [x0, z0],
@@ -108,8 +109,8 @@ const exteriores = CON.map((a, i) => {
   const esquina = (o, v, s) => {
     const c = (v[0] - o[0]) * (s[1] - v[1]) - (v[1] - o[1]) * (s[0] - v[0]),
       e = (v[0] - o[0]) * (s[0] - v[0]) + (v[1] - o[1]) * (s[1] - v[1]);
-    return c > 0 ? MURO * Math.tan(Math.atan2(c, e) / 2) : 0;
-  }; // cuánto se alarga el muro por fuera para cerrar la esquina
+    return c > 0 ? MURO * Math.tan(Math.atan2(c, e) / 2) : -REMETE;
+  }; // cuánto se alarga el muro por fuera para cerrar la esquina, o se retira si la esquina sale hacia la sala
   return pared(a, b, {
     id: 'muro' + i,
     grosor: MURO,
@@ -122,12 +123,15 @@ const interiores = CUARTOS.flatMap((c, k) =>
   c.contorno.flatMap((b, i) => {
     const a = c.contorno[(i + 1) % c.contorno.length],
       L = Math.hypot(b[0] - a[0], b[1] - a[1]); // se recorre al revés para que mire a la sala
+    if (c.sinPared?.includes(i)) return []; // dos cuartos pegados comparten tabique: lo pone solo uno
     for (const w of exteriores) {
       // si el cuarto apoya en un muro exterior, ahí no hay tabique
       const t = p => (p[0] - w.a[0]) * w.u[0] + (p[1] - w.a[1]) * w.u[1],
         d = p => (p[0] - w.a[0]) * w.n[0] + (p[1] - w.a[1]) * w.n[1];
-      if (cerca(d(a), 0) && cerca(d(b), 0)) {
-        w.tapado.push([Math.min(t(a), t(b)), Math.max(t(a), t(b))]);
+      const t0 = Math.min(t(a), t(b)),
+        t1 = Math.max(t(a), t(b));
+      if (cerca(d(a), 0) && cerca(d(b), 0) && t0 > -0.01 && t1 < w.L + 0.01) {
+        w.tapado.push([t0, t1]);
         return [];
       }
     }
@@ -138,7 +142,7 @@ const interiores = CUARTOS.flatMap((c, k) =>
       pared(a, b, {
         id: `cuarto${k}-${i}`,
         grosor: TABIQUE,
-        punta: [0, 0],
+        punta: [-REMETE, -REMETE],
         cuarto: k,
         acabado: acabado(c.paredes?.[i]),
         huecos,
@@ -199,7 +203,10 @@ const tramos = (c, si) =>
     }
     return l;
   }, []);
-const puertasDe = PAREDES.flatMap(w => w.huecos.filter(h => h.tipo === 'puerta').map(h => ({ ...h, w })));
+// las puertas «interior» unen dos cuartos entre sí: se dibujan, pero desde la sala no cuentan
+const puertasDe = PAREDES.flatMap(w =>
+  w.huecos.filter(h => h.tipo === 'puerta' && !h.interior).map(h => ({ ...h, w })),
+);
 const circulo = (x, z, r) =>
   Array.from({ length: 12 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 6), z + r * Math.sin((i * Math.PI) / 6)]);
 
@@ -245,21 +252,33 @@ const ventanas = PAREDES.flatMap(w =>
         w: h.b - h.a,
         h: h.y1 - h.y0,
         delante: zona(w, h.a + 0.1, h.b - 0.1, 0, 0.3),
+        // si se abre hacia dentro, lo que barren las hojas
+        barrido: h.abre === 'dentro' ? zona(w, h.a + 0.05, h.b - 0.05, 0, (h.b - h.a) / (h.hojas || 2)) : null,
         balcon: h.y0 < 0.1,
         pared: w,
       };
     }),
 );
+// ¿el contorno es convexo? Entonces ninguna pared exterior tapa a otra
+const convexo = CON.every((a, i) => {
+  const b = CON[(i + 1) % CON.length],
+    c = CON[(i + 2) % CON.length];
+  return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > -1e-9;
+});
 const entra = puertasDe.find(p => p.entrada) || puertasDe[0];
 
 export const LOFT = {
   id: PLANO.id,
   nota: PLANO.nota || '',
+  // tablas del suelo: ancho, largo y desfase de cada hilera respecto a la anterior (negativo: al azar)
+  suelo: { sentido: 'x', tabla: [0.145, 1.9, -1], ...PLANO.suelo },
   vista: PLANO.vista,
   W,
   D,
   H,
   contorno: CON,
+  convexo,
+  divide: PLANO.divide,
   fijos,
   ventanas,
   muros: exteriores.map(({ a, b, n }) => ({ a, b, n })),
@@ -290,6 +309,8 @@ export const LOFT = {
     })),
   ],
   puertas: puertasDe.map(p => {
+    if (p.abre === 'corredera')
+      return { corredera: true, eje: enPared(p.w, p.a, -p.w.grosor / 2), cierre: enPared(p.w, p.b, -p.w.grosor / 2) };
     const r = p.b - p.a,
       eje = p.bisagra === 'b' ? p.b : p.a,
       d = p.abre === 'dentro' ? 0 : -p.w.grosor / 2;
@@ -309,10 +330,13 @@ export const LOFT = {
         nombre: p.nombre.replace(/^la puerta (del|de la) /, (_, a) => (a === 'del' ? 'el ' : 'la ')),
         ...caja2(zona(p.w, p.a + 0.05, p.b - 0.05, 0.4, 0.7)),
       })),
-    ...cocinas.map(c => ({
-      nombre: c.nombre,
-      ...caja2(zona(c.w, c.a + 0.1, c.b - 0.3, c.fondo + 0.2, c.fondo + 0.6)),
-    })),
+    // una cocina en L son dos frentes, pero basta con llegar a uno
+    ...cocinas
+      .filter((c, i) => cocinas.findIndex(o => o.nombre === c.nombre) === i)
+      .map(c => ({
+        nombre: c.nombre,
+        ...caja2(zona(c.w, c.a + 0.1, c.b - 0.3, c.fondo + 0.2, c.fondo + 0.6)),
+      })),
   ],
   centro: (() => {
     let s = [0, 0, 0];
@@ -347,11 +371,6 @@ export function corta(o, d, f) {
 }
 
 // ---------- superficies que reflejan luz (para calcular la iluminación) ----------
-const convexo = CON.every((a, i) => {
-  const b = CON[(i + 1) % CON.length],
-    c = CON[(i + 2) % CON.length];
-  return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) > -1e-9;
-});
 const TAPAN = [...interiores, ...(convexo ? [] : exteriores)].map(w => [...w.a, ...w.b]);
 // ¿se ven dos puntos sin una pared por medio?
 export function seVen(p, q) {
@@ -401,6 +420,7 @@ export function superficies() {
             h = w.huecos.find(h => t > h.a && t < h.b && y > (h.y0 || 0) && y < (h.y1 ?? h.alto));
           if (h?.tipo === 'ventana') continue;
           const [x, z] = enPared(w, t, 0);
+          if (!enSala(...enPared(w, t, 0.08))) continue; // tabique entre dos cuartos cerrados
           r.push({
             p: [x, y, z],
             n: [w.n[0], 0, w.n[1]],
@@ -440,6 +460,7 @@ export function caras() {
 // Por grupos: en la maqueta se ocultan los muros que quedan entre la cámara y la sala.
 const mat = (color, k, g = 0) => ({ c: lineal(color), k, g });
 const CORTE = mat('#17191c', K.plano),
+  VANO = mat('#e4e2dc', K.pintura),
   ACERO = mat('#1d1e20', K.metal, 0.3),
   LOZA = mat('#f3f2ee', K.laca, 0.5),
   RODAPIE = mat('#efede8', K.laca, 0.1),
@@ -486,7 +507,17 @@ export function geometriaFija() {
         x = h.b;
       }
       trozo(x, L + e1, 0, H);
-      trozo(-e0, L + e1, H, H + 0.012, CORTE);
+      // corte de arriba: negro, y claro sobre puertas y ventanas, para que en el plano se vean los huecos
+      let y = -e0;
+      for (const h of [...w.huecos].sort((a, b) => a.a - b.a)) {
+        trozo(y, h.a, H, H + 0.012, CORTE);
+        trozo(h.a, h.b, H, H + 0.012, VANO);
+        if (h.tipo === 'ventana')
+          for (const d of [-gr, -gr / 2 - 0.012, -0.024])
+            g.caja(h.a, h.b, H + 0.012, H + 0.016, d, d + 0.024, CORTE, 0);
+        y = h.b;
+      }
+      trozo(y, L + e1, H, H + 0.012, CORTE);
       const cocina = cocinas.filter(c => c.w === w).map(c => [c.a, c.b]),
         puertas = w.huecos.filter(h => (h.y0 || 0) < 0.1).map(h => [h.a - 0.03, h.b + 0.03]);
       for (const [a, b] of libreDe(L, [...w.tapado, ...cocina, ...puertas]))
@@ -496,8 +527,11 @@ export function geometriaFija() {
           const hoja = mat(h.color || '#e9e6df', K.laca, 0.2),
             z = gr > 0.12 ? -0.1 : -0.07,
             tir = h.bisagra === 'b' ? h.a + 0.07 : h.b - 0.19;
-          g.caja(h.a, h.b, 0, h.alto, z, z + 0.045, hoja, 0.003);
-          g.caja(tir, tir + 0.12, 1.0, 1.025, z + 0.045, z + 0.08, INOX, 0.004);
+          // la corredera se guarda dentro del tabique: queda el hueco abierto
+          if (h.abre !== 'corredera') {
+            g.caja(h.a, h.b, 0, h.alto, z, z + 0.045, hoja, 0.003);
+            g.caja(tir, tir + 0.12, 1.0, 1.025, z + 0.045, z + 0.08, INOX, 0.004);
+          }
           for (const [a, b, y0, y1] of [
             [h.a - 0.065, h.a, 0, h.alto + 0.065],
             [h.b, h.b + 0.065, 0, h.alto + 0.065],
@@ -575,24 +609,43 @@ function radiador(g, w, f) {
     g.barra([f.b + 0.04, 0, 0.075], [f.b + 0.04, f.y0 + 0.06, 0.075], 0.012, m, 8);
   });
 }
+// Módulos: puerta, cajones, horno, fregadero, lavadora, nevera, columna y ciego (el rincón de una cocina en L).
+// Encima («alto»): true, un armario; 'micro', un armario con microondas; 'campana', una campana extractora.
 function cocina(g, altos, c) {
   const F = c.fondo,
     E = c.encimera,
+    [A0, A1] = c.altos,
     mu = mat(c.color || '#e6e3dc', K.laca, 0.2),
-    en = mat(c.colorEncimera || '#4a4a49', K.piedra, 0.4),
-    ti = mat(c.tirador || '#1d1e20', K.metal, 0.3);
+    en = mat(c.colorEncimera || '#4a4a49', K[c.materialEncimera] ?? K.piedra, 0.4),
+    ti = mat(c.tirador || '#1d1e20', K.metal, 0.3),
+    zo = mat(c.zocalo || '#2b2b2c', c.zocalo ? K.metal : K.laca, c.zocalo ? 0.4 : 0),
+    acero = m => mat(m.color || '#b9bbbc', K.metal, 0.5);
   const hoja = (a, b, y0, y1, m = mu, z = F, h = g) =>
       h.caja(a + 0.002, b - 0.002, y0 + 0.002, y1 - 0.002, z - 0.02, z, m, 0.0015),
-    tirador = (a, b, y0, y1) => g.caja(a, b, y0, y1, F + 0.012, F + 0.028, ti, 0.003);
+    tirador = (a, b, y0, y1) => c.tirador !== null && g.caja(a, b, y0, y1, F + 0.012, F + 0.028, ti, 0.003);
   g.con(c.w.M, () => {
-    g.caja(c.a, c.b, 0, 0.1, 0, F - 0.06, mat('#2b2b2c', K.laca), 0);
+    g.caja(c.a, c.b, 0, 0.1, 0, F - 0.06, zo, 0);
     for (const m of c.modulos) {
       const { x0: a, x1: b, tipo } = m,
         y = E - 0.064;
-      g.caja(a, b, 0.1, m.alta ? c.altos[1] : E - 0.038, 0, F - 0.021, mu, 0);
+      if (tipo === 'nevera' && m.color) {
+        // de libre instalación, con armario encima y costados
+        const n = m.altura || 1.85,
+          q = acero(m),
+          e = m.costado || 0.018;
+        for (const x of [a, b - e]) g.caja(x, x + e, 0, A1, 0, F, mu, 0.001);
+        g.caja(a + e, b - e, n + 0.04, A1, 0, F - 0.021, mu, 0);
+        hoja(a + e, b - e, n + 0.04, A1);
+        g.caja(a + e + 0.006, b - e - 0.006, 0.02, n, 0.02, F - 0.05, q, 0.004);
+        hoja(a + e + 0.004, b - e - 0.004, 0.04, n * 0.4, q, F - 0.02);
+        hoja(a + e + 0.004, b - e - 0.004, n * 0.4 + 0.012, n, q, F - 0.02);
+        continue;
+      }
+      g.caja(a, b, 0.1, m.alta ? A1 : E - 0.038, 0, F - 0.021, mu, 0);
+      if (tipo === 'ciego') continue;
       if (m.alta) {
         hoja(a, b, 0.1, 0.763);
-        hoja(a, b, 0.763, c.altos[1]);
+        hoja(a, b, 0.763, A1);
         for (const [p, q] of [
           [0.85, 1.15],
           [0.42, 0.7],
@@ -632,22 +685,42 @@ function cocina(g, altos, c) {
         }
       } else (hoja(a, b, 0.1, y, tipo === 'lavadora' ? LOZA : mu), tirador(b - 0.042, b - 0.03, 0.55, 0.78));
       if (tipo === 'fregadero') {
-        const s = (a + b) / 2;
-        g.caja(s - 0.235, s + 0.235, E, E + 0.003, 0.12, 0.5, INOX, 0.001);
-        g.caja(s - 0.205, s + 0.205, E + 0.003, E + 0.0035, 0.15, 0.47, mat('#55585a', K.metal, 0.4), 0);
-        g.barra([s, E, 0.08], [s, E + 0.3, 0.08], 0.012, ti, 10);
-        g.barra([s, E + 0.298, 0.075], [s, E + 0.298, 0.28], 0.011, ti, 10);
+        const s = (a + b) / 2,
+          k = Math.min(0.235, m.w / 2 - 0.02);
+        g.caja(s - k, s + k, E, E + 0.003, 0.12, 0.5, INOX, 0.001);
+        g.caja(s - k + 0.03, s + k - 0.03, E + 0.003, E + 0.0035, 0.15, 0.47, mat('#55585a', K.metal, 0.4), 0);
+        g.barra([s, E, 0.08], [s, E + 0.3, 0.08], 0.012, c.tirador === null ? INOX : ti, 10);
+        g.barra([s, E + 0.298, 0.075], [s, E + 0.298, 0.28], 0.011, c.tirador === null ? INOX : ti, 10);
       }
     }
     for (const [a, b] of tramos(c, m => !m.alta))
-      g.caja(a - (a === c.a ? 0.015 : 0), b + (b === c.b ? 0.015 : 0), E - 0.038, E, 0, F + 0.02, en, 0.002);
+      g.caja(
+        a - (a === c.a ? 0.015 : 0),
+        b + (b === c.b && !c.rincon ? 0.015 : 0),
+        E - 0.038,
+        E,
+        0,
+        F + 0.02,
+        en,
+        0.002,
+      );
   });
   altos.con(c.w.M, () => {
-    for (const m of c.modulos)
-      if (m.alto) {
-        altos.caja(m.x0, m.x1, ...c.altos, 0, c.fondoAltos - 0.021, mu, 0);
-        hoja(m.x0, m.x1, c.altos[0] + (m.tipo === 'horno' ? 0.1 : 0), c.altos[1], mu, c.fondoAltos, altos);
+    for (const { x0: a, x1: b, tipo, alto } of c.modulos) {
+      if (alto === 'campana') {
+        const x = (a + b) / 2;
+        altos.caja(a, b, A0 + 0.18, A0 + 0.225, 0, 0.48, INOX, 0.002);
+        altos.caja(x - 0.13, x + 0.13, A0 + 0.225, A1, 0, 0.26, INOX, 0.002);
+      } else if (alto) {
+        const y = A0 + (alto === 'micro' ? 0.39 : 0);
+        altos.caja(a, b, A0, A1, 0, c.fondoAltos - 0.021, mu, 0);
+        hoja(a, b, y + (tipo === 'horno' ? 0.1 : 0), A1, mu, c.fondoAltos, altos);
+        if (alto === 'micro') {
+          hoja(a + 0.018, b - 0.018, A0, y, INOX, c.fondoAltos, altos);
+          altos.caja(a + 0.08, b - 0.2, A0 + 0.08, y - 0.08, c.fondoAltos, c.fondoAltos + 0.004, NEGRO, 0);
+        }
       }
+    }
   });
 }
 function sanitario(g, s) {

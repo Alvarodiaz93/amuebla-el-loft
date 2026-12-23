@@ -2068,7 +2068,7 @@ Object.assign(TIPOS, separadores({ med, ops, num, sino, aca, tel, acab, tela, me
 // el catálogo, por apartados. El orden es también el de los dibujos de catalogo.webp
 export const GRUPOS = [
   ['Muebles', ['armario', 'cama', 'sofa', 'mesa', 'silla', 'escritorio', 'estanteria', 'comoda', 'tv', 'mesita', 'alfombra', 'lampara', 'planta', 'otro']], // prettier-ignore
-  ['Para separar espacios', ['cortina', 'biombo', 'celosia', 'cristalera', 'tabique']],
+  ['Para separar espacios', ['celosia', 'biombo', 'cortina', 'cristalera', 'tabique']],
 ];
 export const ORDEN = GRUPOS.flatMap(([, l]) => l);
 

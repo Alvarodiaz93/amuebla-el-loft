@@ -1,8 +1,89 @@
-// Lo que separa espacios. Móvil: biombo y cortina. Fijo: celosía, tabique y cristalera.
+// Lo que separa espacios. Móvil: biombo y cortina. Fijo sin obra: el panel calado («celosia»). Con obra: tabique y cristalera.
 // Mismo formato que muebles.js, que es quien los añade al catálogo; de ahí recibe los ayudantes.
 // En las cajas de choque, «blando» marca lo que se aparta con la mano (una cortina, la hoja de una puerta):
 // no corta el paso, aunque sí avisa si un mueble lo atraviesa.
 import { K, T, RY, mul, lineal } from './malla.js';
+
+// ---------- diseños calados ----------
+// El panel fijo y el biombo comparten dibujos. Cada uno se describe por su sección: piezas que se repiten cada «paso».
+// De ahí sale la geometría y también cuánta luz, aire y vista deja pasar.
+const DISENOS = {
+  listones: { liston: 0.04, sep: 0.06, d: 0.04 },
+  girados: { liston: 0.1, sep: 0.02, giroL: '45' },
+  doble: { liston: 0.07, sep: 0.05, d: 0.09 },
+  horizontal: { liston: 0.04, sep: 0.05, d: 0.03 },
+  cuadricula: { liston: 0.02, sep: 0.12, d: 0.03 },
+  cuerdas: { liston: 0.008, sep: 0.02, d: 0.04 },
+  tela: { liston: 0.03, sep: 0.7, d: 0.03 },
+};
+const GRUESO = 0.018; // de cada listón girado
+const enPlanta = p => (Math.min(85, Math.max(5, +p.giroL || 45)) * Math.PI) / 180;
+// piezas de un periodo: centro x, z, medio ancho, medio grueso y giro
+export function seccion(p) {
+  const { liston: l, sep, d } = p;
+  if (p.dis === 'girados') {
+    const a = enPlanta(p);
+    return { paso: l * Math.cos(a) + GRUESO * Math.sin(a) + sep, piezas: [[0, 0, l / 2, GRUESO / 2, a]] };
+  }
+  if (p.dis === 'doble') {
+    const g = Math.min(0.02, d / 3),
+      z = (d - g) / 2;
+    return { paso: l + sep, piezas: [[0, z, l / 2, g / 2, 0], [(l + sep) / 2, -z, l / 2, g / 2, 0]] }; // prettier-ignore
+  }
+  return { paso: l + sep, piezas: [[0, 0, l / 2, (p.dis === 'cuerdas' ? l : d) / 2, 0]] };
+}
+// parte de los rayos que atraviesa la sección con un ángulo f respecto a la perpendicular
+function pasan({ paso, piezas }, f) {
+  const dx = Math.sin(f),
+    dz = Math.cos(f),
+    tapa = [];
+  for (const [x, z, a, b, g] of piezas) {
+    const m = (a * Math.abs(Math.cos(g) * dz - Math.sin(g) * dx) + b * Math.abs(Math.sin(g) * dz + Math.cos(g) * dx)) / dz; // prettier-ignore
+    if (2 * m >= paso) return 0;
+    const c = x - (z * dx) / dz - m,
+      o = ((c % paso) + paso) % paso;
+    tapa.push([o, o + 2 * m], [o - paso, o - paso + 2 * m]);
+  }
+  tapa.sort((a, b) => a[0] - b[0]);
+  let libre = 0,
+    fin = 0;
+  for (const [a, b] of tapa) {
+    if (a > fin) libre += Math.min(a, paso) - fin;
+    fin = Math.max(fin, b);
+    if (fin >= paso) return libre / paso;
+  }
+  return (libre + paso - fin) / paso;
+}
+// parte de hueco real, lo que cuenta para el aire
+function hueco(p) {
+  const { paso } = seccion(p);
+  if (p.dis === 'girados') return Math.max(0, Math.sin(enPlanta(p)) - GRUESO / paso);
+  if (p.dis === 'doble') return Math.min(p.sep, 2 * Math.max(0, p.d - 2 * Math.min(0.02, p.d / 3))) / paso;
+  return (p.sep / paso) ** (p.dis === 'cuadricula' ? 2 : 1);
+}
+// Qué deja pasar un panel del suelo al techo, contando la parte ciega de abajo y lo que queda libre encima. Es una estimación:
+// la luz es la que cruza en cualquier dirección más parte de la que rebota en las piezas
+export function calado(p, techo) {
+  const s = seccion(p);
+  let t = 0,
+    n = 0;
+  for (let k = -16; k <= 16; k++) {
+    const f = (k * Math.PI) / 36;
+    t += pasan(s, f) * Math.cos(f);
+    n += Math.cos(f);
+  }
+  let luz = t / n,
+    vista = pasan(s, 0),
+    aire = hueco(p);
+  if (p.dis === 'cuadricula') [luz, vista] = [luz * luz, vista * vista];
+  luz += 0.35 * Math.max(0, aire - luz);
+  if (p.dis === 'tela') [luz, aire, vista] = [0.4, 0, 0];
+  if (p.dis === 'madera') luz = aire = vista = 0;
+  const h = Math.min(p.h, techo),
+    b = Math.min(p.bajo || 0, h),
+    todo = v => ((h - b) * v + techo - h) / techo;
+  return { luz: todo(luz), aire: todo(aire), tapa: 1 - vista };
+}
 
 export function separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, TECHO }) {
   const ALTURA = [ops('altura', 'Altura', [['techo', 'Hasta el techo'], ['medida', 'A medida']]), { ...med('h', 'Alto', 0.4, TECHO), si: p => p.altura === 'medida' }]; // prettier-ignore
@@ -59,21 +140,60 @@ export function separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, 
     for (let i = 1; i < f; i++) { const y = y0 + ((y1 - y0) * i) / f; g.caja(x0 + t, x1 - t, y - f2 / 2, y + f2 / 2, z0, z1, m, 0.002); } // prettier-ignore
   };
   const VIDRIO = { c: [0.9, 0.95, 0.95], k: K.vidrio, g: 1 };
+  // dibuja un diseño dentro de un hueco
+  const relleno = (g, p, x0, x1, y0, y1, m, te) => {
+    const { paso, piezas } = seccion(p), tumba = p.dis === 'horizontal', L = tumba ? y1 - y0 : x1 - x0, n = Math.max(1, Math.round((L - p.sep) / paso)), q = (L - p.sep) / n; // prettier-ignore
+    if (L < 0.02) return;
+    if (p.dis === 'tela') {
+      const k = Math.max(1, Math.round(L / 0.8)), a = (x1 - x0) / k, t = p.liston; // prettier-ignore
+      for (let i = 0; i < k; i++) {
+        const u = x0 + i * a, v = u + a; // prettier-ignore
+        if (i) g.caja(u - t / 2, u + t / 2, y0, y1, -p.d / 2, p.d / 2, m, 0.002);
+        g.caja(u, v, y0, y1, -0.002, 0.002, { ...te, k: K.visillo }, 0);
+      }
+      return;
+    }
+    const fila = (tumbada, L0, n, q) => {
+      for (let i = 0; i < n; i++)
+        for (const [x, z, a, b, gi] of piezas) {
+          const c = L0 + p.sep / 2 + q * (i + 0.5) + x; // prettier-ignore
+          if (x && c + a > (tumbada ? y1 : x1)) continue;
+          if (tumbada) g.caja(x0, x1, c - a, c + a, -b, b, { ...m, a: 0 }, 0.002);
+          else if (p.dis === 'cuerdas') g.barra([c, y0, z], [c, y1, z], a, te, 6);
+          else if (gi) g.con(mul(T(c, 0, z), RY(gi)), () => g.caja(-a, a, y0, y1, -b, b, m, 0.002));
+          else g.caja(c - a, c + a, y0, y1, z - b, z + b, m, 0.002);
+        }
+    };
+    fila(tumba, tumba ? y0 : x0, n, q);
+    if (p.dis === 'cuadricula') { const n2 = Math.max(1, Math.round((y1 - y0 - p.sep) / paso)); fila(true, y0, n2, (y1 - y0 - p.sep) / n2); } // prettier-ignore
+  };
 
   return {
     // ---------------------------------------------------------------- BIOMBO
     biombo: {
       nombre: 'Biombo',
-      def: { w: 1.7, h: 1.8, d: 0.25, hojas: 4, panel: 'tela', color: 'roble', tela: 'crudo', abierto: true },
+      def: {
+        w: 1.7,
+        h: 1.8,
+        d: 0.25,
+        hojas: 4,
+        panel: 'listones',
+        bajo: 0,
+        color: 'roble',
+        tela: 'crudo',
+        abierto: true,
+      },
       campos: [
+        ops('panel', 'Diseño', [['listones', 'Listones'], ['girados', 'Listones girados'], ['horizontal', 'Horizontales'], ['rejilla', 'Rejilla'], ['cuerdas', 'Cuerdas'], ['tela', 'Tela'], ['madera', 'Madera']]), // prettier-ignore
         med('w', 'Ancho desplegado', 0.8, 3.6),
         med('h', 'Alto', 1.2, 2.3),
         num('hojas', 'Hojas', 2, 8),
-        ops('panel', 'Panel', [['tela', 'Tela'], ['madera', 'Madera'], ['lamas', 'Lamas'], ['rejilla', 'Rejilla']]), // prettier-ignore
+        { ...med('bajo', 'Parte baja ciega', 0, 1.2), si: p => p.panel !== 'madera' },
         sino('abierto', 'Desplegado'),
-        aca('color', 'Estructura'),
-        tel('tela', 'Tela', p => p.panel === 'tela'),
+        aca('color', 'Madera'),
+        tel('tela', 'Tela', p => p.panel === 'tela' || p.panel === 'cuerdas'),
       ],
+      dato: p => dato(calado({ ...DE_HOJA[p.panel], h: p.h, bajo: p.bajo }, TECHO)),
       medidas: p => ({ d: (p.w / p.hojas) * Math.tan(ANGULO) + 0.03 }),
       partes: p => {
         const L = p.w / p.hojas / Math.cos(ANGULO);
@@ -87,18 +207,12 @@ export function separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, 
           g.con(mul(T(x, 0, 0), RY(i % 2 ? th : -th)), () => {
             const a = -L / 2 + 0.003, b = L / 2 - 0.003; // prettier-ignore
             for (const x0 of [a, b - t]) g.caja(x0, x0 + t, 0, y1, -e / 2, e / 2, m, 0.003);
-            for (const y of [y0, y1 - t - 0.01]) g.caja(a + t, b - t, y, y + t, -e / 2, e / 2, { ...m, a: 0 }, 0.002);
-            const x0 = a + t, x1 = b - t, v0 = y0 + t, v1 = y1 - t - 0.01; // prettier-ignore
-            if (p.panel === 'tela') g.caja(x0, x1, v0, v1, -0.004, 0.004, q, 0);
-            else if (p.panel === 'madera') g.caja(x0, x1, v0, v1, -0.006, 0.006, m, 0);
-            else if (p.panel === 'lamas')
-              for (let y = v0 + 0.015; y < v1 - 0.03; y += 0.055) g.caja(x0, x1, y, y + 0.032, -0.005, 0.005, { ...m, a: 0 }, 0.001); // prettier-ignore
-            else {
-              const r = acab('robleclaro', 1), s = 0.036; // prettier-ignore
-              for (let x = x0 + s / 2; x < x1; x += s) g.caja(x - 0.0035, x + 0.0035, v0, v1, -0.002, 0.002, r, 0);
-              for (let y = v0 + s / 2; y < v1; y += s)
-                g.caja(x0, x1, y - 0.0035, y + 0.0035, -0.003, 0.003, { ...r, a: 0 }, 0);
-            }
+            const bajo = Math.max(y0 + t, Math.min(p.bajo, y1 - 0.2)), corte = p.bajo > y0 + 0.08 ? [y0, bajo - t, y1 - t - 0.01] : [y0, y1 - t - 0.01]; // prettier-ignore
+            for (const y of corte) g.caja(a + t, b - t, y, y + t, -e / 2, e / 2, { ...m, a: 0 }, 0.002);
+            const x0 = a + t, x1 = b - t, v0 = corte.at(-2) + t, v1 = y1 - t - 0.01; // prettier-ignore
+            if (corte.length > 2) g.caja(x0, x1, y0 + t, bajo - t, -0.006, 0.006, m, 0);
+            if (p.panel === 'madera') g.caja(x0, x1, v0, v1, -0.006, 0.006, m, 0);
+            else relleno(g, DE_HOJA[p.panel], x0, x1, v0, v1, p.panel === 'rejilla' ? acab('robleclaro', 1) : m, q);
           });
         }
       },
@@ -145,28 +259,40 @@ export function separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, 
       },
     },
 
-    // ---------------------------------------------------------------- CELOSÍA
+    // ---------------------------------------------------------------- PANEL FIJO (celosía)
+    // fino y sin obra: se sujeta a suelo y techo. Sirve para probar cuánto separa cada dibujo sin cortar la luz ni el aire
     celosia: {
-      nombre: 'Celosía',
+      nombre: 'Panel fijo',
       separa: true,
       muro: true,
-      def: { w: 2.4, altura: 'techo', h: TECHO, d: 0.1, liston: 0.04, sep: 0.08, base: true, color: 'roble' },
+      def: { w: 1.8, altura: 'techo', h: TECHO, dis: 'listones', ...DISENOS.listones, giroL: '45', bajo: 0, marco: true, color: 'roble', tela: 'crudo' }, // prettier-ignore
       campos: [
+        ops('dis', 'Diseño', [['listones', 'Listones'], ['girados', 'Listones girados'], ['doble', 'Doble fila'], ['horizontal', 'Horizontales'], ['cuadricula', 'Cuadrícula'], ['cuerdas', 'Cuerdas'], ['tela', 'Tela']]), // prettier-ignore
         med('w', 'Largo', 0.3, 7),
         ...ALTURA,
-        med('sep', 'Hueco entre listones', 0.02, 0.25),
-        med('liston', 'Ancho del listón', 0.02, 0.12),
-        med('d', 'Fondo', 0.03, 0.3),
-        sino('base', 'Con base y cabezal'),
+        ops('giroL', 'Giro de los listones', [['30', 'Más cerrados'], ['45', 'A medias'], ['65', 'Más abiertos']], p => p.dis === 'girados'), // prettier-ignore
+        { ...med('sep', 'Hueco entre piezas', 0.005, 0.3), si: p => p.dis !== 'tela' },
+        { ...med('liston', 'Ancho de cada pieza', 0.01, 0.2), si: p => p.dis !== 'tela' && p.dis !== 'cuerdas' },
+        { ...med('d', 'Grosor', 0.02, 0.2), si: p => p.dis !== 'girados' },
+        med('bajo', 'Parte baja ciega', 0, 1.4),
+        sino('marco', 'Con marco'),
         aca('color', 'Color'),
+        tel('tela', 'Tela', p => p.dis === 'tela' || p.dis === 'cuerdas'),
       ],
-      medidas: alTecho,
+      // cada dibujo tiene sus medidas de partida
+      alCambiar: (p, k) => { if (k === 'dis') Object.assign(p, DISENOS[p.dis] || DISENOS.listones); }, // prettier-ignore
+      dato: p => dato(calado(p, TECHO)),
+      medidas: p => ({ ...alTecho(p), ...(p.dis === 'girados' ? { d: p.liston * Math.sin(enPlanta(p)) + GRUESO * Math.cos(enPlanta(p)) } : {}) }), // prettier-ignore
       partes: p => [caja(-p.w / 2, p.w / 2, p.d, 0, p.h)],
       hacer(p, g) {
-        const m = acab(p.color, 1), t = p.base ? 0.035 : 0, n = Math.max(2, Math.round((p.w - p.liston) / (p.liston + p.sep)) + 1), q = (p.w - p.liston) / (n - 1); // prettier-ignore
-        if (t)
-          for (const y of [0, p.h - t]) g.caja(-p.w / 2, p.w / 2, y, y + t, -p.d / 2, p.d / 2, { ...m, a: 0 }, 0.002);
-        for (let i = 0; i < n; i++) g.caja(-p.w / 2 + i * q, -p.w / 2 + i * q + p.liston, t, p.h - t, -p.d / 2 + (t ? 0.004 : 0), p.d / 2 - (t ? 0.004 : 0), m, 0.002); // prettier-ignore
+        const m = acab(p.color, 1), te = { ...tela(p.tela), g: 0 }, t = p.marco ? 0.03 : 0, W = p.w / 2, z = p.d / 2, b = p.bajo > 0.06 ? Math.min(p.bajo, p.h - 0.1) : 0; // prettier-ignore
+        if (t) {
+          for (const y of [0, p.h - t]) g.caja(-W, W, y, y + t, -z, z, { ...m, a: 0 }, 0.002);
+          for (const x of [-W, W - t]) g.caja(x, x + t, t, p.h - t, -z, z, m, 0.002);
+        }
+        if (b) g.caja(-W + t, W - t, t, b, -Math.min(z, 0.012), Math.min(z, 0.012), m, 0.001);
+        if (b && t) g.caja(-W + t, W - t, b, b + t, -z, z, { ...m, a: 0 }, 0.002);
+        relleno(g, p, -W + t, W - t, b ? b + t : t, p.h - t, m, te);
       },
     },
 
@@ -223,6 +349,19 @@ export function separadores({ med, ops, num, sino, aca, tel, acab, tela, metal, 
     },
   };
 }
+const pc = v => Math.round(v * 20) * 5 + ' %';
+const dato = c =>
+  `Deja pasar cerca del ${pc(c.luz)} de la luz${c.aire < 0.03 ? ', pero no el aire' : ` y el ${pc(c.aire)} del aire`}. De frente tapa el ${pc(c.tapa)} de la vista`;
+// los mismos dibujos, a la escala de una hoja de biombo
+const DE_HOJA = {
+  listones: { dis: 'listones', liston: 0.022, sep: 0.028, d: 0.014 },
+  girados: { dis: 'girados', liston: 0.05, sep: 0.012, giroL: '45' },
+  horizontal: { dis: 'horizontal', liston: 0.032, sep: 0.024, d: 0.01 },
+  rejilla: { dis: 'cuadricula', liston: 0.007, sep: 0.03, d: 0.006 },
+  cuerdas: { dis: 'cuerdas', liston: 0.006, sep: 0.016, d: 0.02 },
+  tela: { dis: 'tela', liston: 0.02, sep: 0.7, d: 0.01 },
+  madera: { dis: 'madera', liston: 0.1, sep: 0, d: 0.01 },
+};
 const ANGULO = 0.46; // lo que se abre cada hoja del biombo respecto a la recta
 // ancho que ocupa cada paño de cortina recogido
 const recogida = p => Math.min(p.w / 2, Math.max(0.14, p.w * (p.recoge === 'lados' ? 0.08 : 0.14)));

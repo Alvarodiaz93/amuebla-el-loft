@@ -56,6 +56,7 @@ export const K = {
   cortina: 15,
   visillo: 16,
   vidrio: 17,
+  marmol: 18,
 };
 
 export class Malla {

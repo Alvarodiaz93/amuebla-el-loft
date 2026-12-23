@@ -3,7 +3,7 @@
 //   ventana 0 izq | der  abajo | arriba    vistas desde dentro
 //   puerta 0 izq | der  suelo | arriba     (la numeración sigue el orden de las paredes)
 //   cuarto 0 esquina 1 suelo | techo   esquinas del baño
-//   columna 0 esquina 2 suelo | techo  y también viga 0 esquina 2 abajo
+//   columna 0 esquina 2 suelo | techo  y también viga 0 esquina 2 abajo | arriba
 import { LOFT, PAREDES } from '../public/piso.js';
 import { PLANO } from '../public/piso/plano.js';
 
@@ -58,6 +58,7 @@ export function puntos() {
   cajas('viga').forEach(([f, e], k) =>
     e.forEach(([x, z], i) => {
       r[`viga ${k} esquina ${i} abajo`] = [x, f.y0, z];
+      r[`viga ${k} esquina ${i} arriba`] = [x, f.y1 ?? H, z];
     }),
   );
   cajas('caja').forEach(([f, e], k) =>

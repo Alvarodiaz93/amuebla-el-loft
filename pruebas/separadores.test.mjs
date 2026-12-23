@@ -18,7 +18,8 @@ test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const trae = f => import(pathToFileURL(path.join(pub, f))),
   { LOFT } = await trae('piso.js'),
   { comprobar, ajustar, paredCerca, entreParedes, hueco, envuelve } = await trae('avisos.js'),
-  { GRUPOS, ORDEN, TIPOS, completar, partes } = await trae('muebles.js');
+  { GRUPOS, ORDEN, TIPOS, completar, partes, geometria } = await trae('muebles.js'),
+  { calado } = await trae('separadores.js');
 let n = 0;
 const mueble = (tipo, x, z, giro = 0, p = {}) => ({ id: tipo + n++, tipo, x, z, giro, p: completar(tipo, p) }),
   avisos = l => comprobar(l).avisos.map(a => a.txt);
@@ -112,4 +113,39 @@ test('un separador nuevo nace pegado a una pared y perpendicular a ella', () => 
     );
     assert.deepEqual(avisos([m]), [], t);
   }
+});
+test('cada diseño del panel fijo y del biombo se dibuja y declara lo que deja pasar', () => {
+  const T = LOFT.H,
+    panel = p => {
+      const q = completar('celosia', p);
+      TIPOS.celosia.alCambiar(q, 'dis');
+      return completar('celosia', { ...q, ...p });
+    };
+  for (const [t, k] of [
+    ['celosia', 'dis'],
+    ['biombo', 'panel'],
+  ])
+    for (const [v] of TIPOS[t].campos.find(c => c.k === k).o) {
+      const p = t === 'celosia' ? panel({ dis: v }) : completar(t, { panel: v });
+      assert.ok(geometria(t, p, 3).position.length > 900, `${t} ${v}`);
+      assert.match(TIPOS[t].dato(p), /Deja pasar cerca del \d+ % de la luz/);
+    }
+  for (const dis of ['listones', 'girados', 'doble', 'horizontal', 'cuadricula', 'cuerdas']) {
+    const c = calado(panel({ dis }), T);
+    for (const v of Object.values(c)) assert.ok(v >= 0 && v <= 1, `${dis}: ${JSON.stringify(c)}`);
+    assert.ok(c.luz > 0.1 && c.aire > 0.3, `${dis} deja pasar luz y aire: ${JSON.stringify(c)}`);
+  }
+  // más hueco, más luz; con la parte baja ciega, menos; y girados o en doble fila tapan más la vista que rectos
+  const recto = calado(panel({ dis: 'listones' }), T);
+  assert.ok(calado(panel({ dis: 'listones', sep: 0.12 }), T).luz > recto.luz);
+  assert.ok(calado(panel({ dis: 'listones', bajo: 1 }), T).luz < recto.luz);
+  assert.ok(calado(panel({ dis: 'girados' }), T).tapa > recto.tapa + 0.2);
+  assert.equal(calado(panel({ dis: 'doble' }), T).tapa, 1);
+});
+test('un panel de dos centímetros también corta el paso', () => {
+  for (const x of [6.9, 6.913, 6.925, 6.95])
+    assert.ok(
+      avisos([cama(), { ...cierre('celosia', { d: 0.02 }), x }]).some(a => /No se puede llegar/.test(a)),
+      String(x),
+    );
 });
